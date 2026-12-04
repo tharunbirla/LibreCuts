@@ -8,7 +8,7 @@
     <string name="delete">删除</string>
     <string name="loading">正在导入视频…</string>
     <string name="cancel">取消</string>
-    <string name="loading_tag">视频正在加载中，请稍等</string>
+    <string name="loading_tag">请放宽心！你的视频还在加载中</string>
     <string name="done">完成</string>
     <string name="str_export_settings">导出设置</string>
     <string name="str_high_quality_1080p_original">高清（1080p/原始）</string>
