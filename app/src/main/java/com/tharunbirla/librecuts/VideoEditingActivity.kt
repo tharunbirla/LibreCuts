@@ -172,6 +172,14 @@ class VideoEditingActivity : AppCompatActivity() {
     private var activeExtractionCount = 0
     private var chunkDurationsMs = listOf<Long>()
     private var originalMainVideoDurationMs: Long = 0L
+    private var currentDraftId: String? = null
+    private var currentDraftTitle: String? = null
+    private var autoSaveJob: kotlinx.coroutines.Job? = null
+    private var isAiLoading: Boolean = false
+    private var aiTranscriptController: com.tharunbirla.librecuts.ai.controller.AiTranscriptController? = null
+    private var aiCaptionsController: com.tharunbirla.librecuts.ai.controller.AiCaptionsController? = null
+    private var studioAudioController: com.tharunbirla.librecuts.ai.controller.StudioAudioController? = null
+    private var audioSectionToolbar: View? = null
     private var primaryVideoAspectRatio: Float = 0f
     
     private var bgPreviewImageView: ImageView? = null
@@ -782,6 +790,69 @@ class VideoEditingActivity : AppCompatActivity() {
         timelineContainer = findViewById(R.id.timelineContainer)
         timelineVerticalScroll = findViewById(R.id.timelineVerticalScroll)
         btnTimelineAdd = findViewById(R.id.btnTimelineAdd)
+
+        // Initialize AI Timeline Dock, CapCut-Style Captions & Studio Audio Controllers
+        val aiLoadingHandler: (Boolean, String, String?) -> Unit = { visible, title, subtitle ->
+            isAiLoading = visible
+            if (visible) {
+                showLoading(title, subtitle)
+            } else if (!isImportLoading) {
+                hideLoading()
+            }
+        }
+        findViewById<View>(R.id.aiTranscriptPanel)?.let { aiPanelView ->
+            aiTranscriptController = com.tharunbirla.librecuts.ai.controller.AiTranscriptController(
+                context = this,
+                rootView = aiPanelView,
+                scope = lifecycleScope,
+                viewModel = viewModel,
+                getSourceDurationMs = { originalMainVideoDurationMs },
+                onSeekToTimelineMs = { targetMs ->
+                    seekToGlobalPosition(targetMs, force = true)
+                },
+                onLoadingStateChanged = aiLoadingHandler,
+                onClosePanel = {
+                    closeAiTranscriptPanel()
+                }
+            )
+        }
+        findViewById<View>(R.id.aiCaptionsPanel)?.let { captionsPanelView ->
+            aiCaptionsController = com.tharunbirla.librecuts.ai.controller.AiCaptionsController(
+                context = this,
+                rootView = captionsPanelView,
+                scope = lifecycleScope,
+                viewModel = viewModel,
+                getSourceDurationMs = { originalMainVideoDurationMs },
+                onSeekToTimelineMs = { targetMs ->
+                    seekToGlobalPosition(targetMs, force = true)
+                },
+                onOpenStyleToolbar = {
+                    enterSubtitlesEditingMode()
+                },
+                onLoadingStateChanged = aiLoadingHandler,
+                onClosePanel = {
+                    closeAiCaptionsPanel()
+                }
+            )
+        }
+        studioAudioController = com.tharunbirla.librecuts.ai.controller.StudioAudioController(
+            context = this,
+            scope = lifecycleScope,
+            viewModel = viewModel,
+            onLoadingStateChanged = aiLoadingHandler
+        )
+        audioSectionToolbar = findViewById<View>(R.id.audioSectionToolbar)?.also { toolbar ->
+            toolbar.findViewById<ImageButton>(R.id.btnAudioSectionCancel)?.setBounceClickListener {
+                closeAudioSectionToolbar()
+            }
+            toolbar.findViewById<ImageButton>(R.id.btnAudioSectionImport)?.setBounceClickListener {
+                closeAudioSectionToolbar()
+                openAudioMediaPicker()
+            }
+            toolbar.findViewById<ImageButton>(R.id.btnAudioSectionEnhance)?.setBounceClickListener {
+                studioAudioController?.openEnhanceAudioFlow()
+            }
+        }
         
         emptyProjectState = findViewById(R.id.emptyProjectState)
         emptyProjectState.setBounceClickListener {
@@ -1022,6 +1093,12 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
                 toolbar.findViewById<View>(R.id.btnTextDuplicate)?.setBounceClickListener {
                     duplicateSelectedOverlay()
+                }
+                toolbar.findViewById<ImageButton>(R.id.btnTextCaptionsTab)?.setBounceClickListener {
+                    draggableTextOverlay?.deactivate()
+                    viewModel.selectOperation(null)
+                    exitTextEditingMode()
+                    openAiCaptionsPanel()
                 }
 
 
@@ -1402,6 +1479,15 @@ class VideoEditingActivity : AppCompatActivity() {
                 toolbar.findViewById<ImageButton>(R.id.btnVideoSplit)?.setBounceClickListener {
                     splitSelectedVideo()
                 }
+                toolbar.findViewById<ImageButton>(R.id.btnVideoAiEdit)?.setBounceClickListener {
+                    val idx = selectedVideoIndex
+                    val items = getSequenceItems()
+                    val clipRange = if (idx != null && idx in items.indices) {
+                        val item = items[idx]
+                        com.tharunbirla.librecuts.models.TimeRange(item.trimStartMs, item.trimEndMs)
+                    } else null
+                    openAiTranscriptPanel(focusedClipIndex = idx, focusedClipRange = clipRange)
+                }
                 toolbar.findViewById<ImageButton>(R.id.btnVideoTrim)?.setBounceClickListener {
                     selectedVideoIndex?.let { index ->
                         val items = getSequenceItems()
@@ -1584,6 +1670,9 @@ class VideoEditingActivity : AppCompatActivity() {
                     val op = project.operations.find { it is com.tharunbirla.librecuts.models.EditOperation.AddBackgroundAudio && it.id == id } as? com.tharunbirla.librecuts.models.EditOperation.AddBackgroundAudio ?: return@setBounceClickListener
                     showFadeDialog(op)
                 }
+                toolbar.findViewById<ImageButton>(R.id.btnAudioEnhance)?.setBounceClickListener {
+                    studioAudioController?.openEnhanceAudioFlow()
+                }
                 val volumeSlider = toolbar.findViewById<com.google.android.material.slider.Slider>(R.id.audioVolumeSlider)
                 val tvVolumeValue = toolbar.findViewById<TextView>(R.id.tvAudioVolumeValue)
                 volumeSlider?.addOnChangeListener { _, value, _ ->
@@ -1757,6 +1846,14 @@ class VideoEditingActivity : AppCompatActivity() {
                 toolbar.findViewById<Button>(R.id.btnUploadSrt)?.setBounceClickListener {
                     pickSrtFile()
                 }
+                toolbar.findViewById<Button>(R.id.btnOpenAiCaptions)?.setBounceClickListener {
+                    exitSubtitlesEditingMode()
+                    openAiCaptionsPanel()
+                }
+                toolbar.findViewById<View>(R.id.btnEditCaptionChunks)?.setBounceClickListener {
+                    exitSubtitlesEditingMode()
+                    openAiCaptionsPanel()
+                }
                 toolbar.findViewById<View>(R.id.btnChangeSrt)?.setBounceClickListener {
                     pickSrtFile()
                 }
@@ -1773,17 +1870,33 @@ class VideoEditingActivity : AppCompatActivity() {
                 toolbar.findViewById<Button>(R.id.btnSaveSubtitles)?.setBounceClickListener {
                     exitSubtitlesEditingMode()
                 }
-                toolbar.findViewById<Slider>(R.id.subtitleFontSizeSlider)?.addOnChangeListener { _, value, fromUser ->
+                val subtitleSlider = toolbar.findViewById<Slider>(R.id.subtitleFontSizeSlider)
+                subtitleSlider?.addOnChangeListener { _, value, fromUser ->
                     if (fromUser) {
                         val project = viewModel.project.value
                         val subOp = project?.operations?.find { it is EditOperation.AddSubtitles } as? EditOperation.AddSubtitles
                         if (subOp != null) {
                             val newSize = value.toInt()
-                            updateSubtitleOp(subOp.copy(fontSize = newSize))
                             toolbar.findViewById<TextView>(R.id.tvSubtitleFontSizeValue)?.text = "$newSize"
+                            // Live 60fps overlay preview without rebuilding ExoPlayer/timeline on every drag tick
+                            textOverlayView?.subtitleOperation = subOp.copy(fontSize = newSize)
+                            textOverlayView?.invalidate()
                         }
                     }
                 }
+                subtitleSlider?.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: Slider) = Unit
+                    override fun onStopTrackingTouch(slider: Slider) {
+                        val project = viewModel.project.value
+                        val subOp = project?.operations?.find { it is EditOperation.AddSubtitles } as? EditOperation.AddSubtitles
+                        if (subOp != null) {
+                            val newSize = slider.value.toInt()
+                            if (subOp.fontSize != newSize) {
+                                updateSubtitleOp(subOp.copy(fontSize = newSize))
+                            }
+                        }
+                    }
+                })
             }
         } catch (e: Exception) {
             Log.w(TAG, "Subtitles editing toolbar not found: ${e.message}")
@@ -1874,6 +1987,10 @@ class VideoEditingActivity : AppCompatActivity() {
         }
 
         // Tool Buttons with proper scoping
+        findViewById<ImageButton>(R.id.btnAiEdit)?.setBounceClickListener {
+            setActiveToolButton(R.id.btnAiEdit)
+            openAiTranscriptPanel()
+        }
         findViewById<ImageButton>(R.id.btnText).setBounceClickListener {
             setActiveToolButton(R.id.btnText)
             textAction()
@@ -1977,9 +2094,42 @@ class VideoEditingActivity : AppCompatActivity() {
         customVideoSeeker.isEnabled = !isBusy
     }
 
+    private fun openAiTranscriptPanel(
+        focusedClipIndex: Int? = null,
+        focusedClipRange: com.tharunbirla.librecuts.models.TimeRange? = null
+    ) {
+        closeActiveEditingModes()
+        // Use editingControlsWrapper (same as every other toolbar) so tapping a clip & cancelling restores initial tools cleanly.
+        editingControlsWrapper.visibility = View.GONE
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        aiTranscriptController?.setTargetClipScope(focusedClipIndex, focusedClipRange)
+        aiTranscriptController?.show()
+    }
+
+    private fun closeAiTranscriptPanel() {
+        aiTranscriptController?.hide()
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        editingControlsWrapper.visibility = View.VISIBLE
+        setActiveToolButton(0)
+    }
+
+    private fun openAiCaptionsPanel() {
+        closeActiveEditingModes()
+        editingControlsWrapper.visibility = View.GONE
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        aiCaptionsController?.show()
+    }
+
+    private fun closeAiCaptionsPanel() {
+        aiCaptionsController?.hide()
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        editingControlsWrapper.visibility = View.VISIBLE
+        setActiveToolButton(0)
+    }
+
     private fun setActiveToolButton(activeId: Int) {
         if (isShowingPreview) dismissPreview()
-        val toolIds = listOf(R.id.btnText, R.id.btnMediaOverlay, R.id.btnDraw, R.id.btnAudio, R.id.btnCrop, R.id.btnSubtitles, R.id.btnVoiceOver, R.id.btnCanvasBackground)
+        val toolIds = listOf(R.id.btnAiEdit, R.id.btnText, R.id.btnMediaOverlay, R.id.btnDraw, R.id.btnAudio, R.id.btnCrop, R.id.btnSubtitles, R.id.btnVoiceOver, R.id.btnCanvasBackground)
         for (id in toolIds) {
             val btn = findViewById<ImageButton>(id) ?: continue
             btn.setBackgroundResource(if (id == activeId) R.drawable.tool_button_active else R.drawable.tool_button_inactive)
@@ -1989,6 +2139,18 @@ class VideoEditingActivity : AppCompatActivity() {
                 if (id == activeId) getColor(R.color.toolTextActive) else getColor(R.color.toolTextInactive)
             )
         }
+    }
+
+    private var lastRenderedTimelineSignature: Int? = null
+    private var lastRenderedImageOps: List<EditOperation.AddImageOverlay>? = null
+
+    private fun computeTimelineSignature(project: VideoProject): Int {
+        // Operations that actually affect ExoPlayer playback or timeline track views (excludes AddSubtitles & Transcript metadata)
+        val timelineOps = project.operations.filterNot { it is EditOperation.AddSubtitles }
+        var h = project.sourceUri.hashCode()
+        h = 31 * h + (project.scrubProxyUri?.hashCode() ?: 0)
+        h = 31 * h + timelineOps.hashCode()
+        return h
     }
 
     private fun observeViewModelState() {
@@ -2001,7 +2163,9 @@ class VideoEditingActivity : AppCompatActivity() {
                     exportScreen.findViewById<android.widget.ProgressBar>(R.id.exportProgressBar)?.progress = progress
                 } else {
                     val emptyStateVisible = findViewById<View>(R.id.emptyProjectState)?.visibility == View.VISIBLE
-                    if (isImportLoading || (!isVideoLoaded && !emptyStateVisible)) {
+                    if (isAiLoading) {
+                        // Keep active AI loading modal visible
+                    } else if (isImportLoading || (!isVideoLoaded && !emptyStateVisible)) {
                         showLoading(getString(R.string.loading), getString(R.string.loading_tag))
                     } else {
                         hideLoading()
@@ -2113,7 +2277,10 @@ class VideoEditingActivity : AppCompatActivity() {
 
                     imageOverlayView?.let { overlay ->
                         val overlayOps = project.operations.filterIsInstance<EditOperation.AddImageOverlay>()
-                        overlay.setImageOperations(overlayOps)
+                        if (overlayOps != lastRenderedImageOps) {
+                            lastRenderedImageOps = overlayOps
+                            overlay.setImageOperations(overlayOps)
+                        }
                     }
 
                     textOverlayView?.let { overlay ->
@@ -2134,8 +2301,16 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                     
                     updateCanvasBackgroundPreview()
-                    renderTracks(project)
+                    val timelineSig = computeTimelineSignature(project)
+                    if (timelineSig != lastRenderedTimelineSignature) {
+                        lastRenderedTimelineSignature = timelineSig
+                        renderTracks(project)
+                    }
                     updateLayerReorderButtons()
+                    aiTranscriptController?.onProjectChanged(project)
+                    aiCaptionsController?.onProjectChanged(project)
+                    updateAudioSectionEnhanceState()
+                    scheduleAutoSave(project)
                 }
             }
         }
@@ -2532,6 +2707,10 @@ class VideoEditingActivity : AppCompatActivity() {
 
     private fun exitCanvasBackgroundEditingMode() {
         backgroundEditingToolbar?.visibility = View.GONE
+        audioSectionToolbar?.visibility = View.GONE
+        aiTranscriptController?.hide()
+        aiCaptionsController?.hide()
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
         editingControlsWrapper.visibility = View.VISIBLE
         setActiveToolButton(-1)
     }
@@ -2818,6 +2997,10 @@ class VideoEditingActivity : AppCompatActivity() {
         cropEditingToolbar?.visibility = View.GONE
         subtitlesEditingToolbar?.visibility = View.GONE
         backgroundEditingToolbar?.visibility = View.GONE
+        audioSectionToolbar?.visibility = View.GONE
+        aiTranscriptController?.hide()
+        aiCaptionsController?.hide()
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
     }
 
     private fun enterTextEditingMode(isReEditing: Boolean = false) {
@@ -3568,6 +3751,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
     private fun exitVideoEditingMode() {
         videoEditingToolbar?.visibility = View.GONE
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
         editingControlsWrapper.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
@@ -4648,6 +4832,37 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun audioAction() {
+        closeActiveEditingModes()
+        editingControlsWrapper.visibility = View.GONE
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        audioSectionToolbar?.visibility = View.VISIBLE
+        updateAudioSectionEnhanceState()
+    }
+
+    private fun closeAudioSectionToolbar() {
+        audioSectionToolbar?.visibility = View.GONE
+        findViewById<View>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
+        editingControlsWrapper.visibility = View.VISIBLE
+        setActiveToolButton(0)
+    }
+
+    private fun updateAudioSectionEnhanceState() {
+        val toolbar = audioSectionToolbar ?: return
+        val enh = studioAudioController?.getCurrentEnhancement()
+        val btn = toolbar.findViewById<ImageButton>(R.id.btnAudioSectionEnhance)
+        val label = toolbar.findViewById<TextView>(R.id.tvAudioSectionEnhanceLabel)
+        val isOn = enh?.isEnabled == true
+        btn?.setBackgroundResource(if (isOn) R.drawable.tool_button_active else R.drawable.tool_button_inactive)
+        btn?.setColorFilter(getColor(if (isOn) R.color.colorPrimary else R.color.toolTextInactive))
+        label?.setTextColor(getColor(if (isOn) R.color.colorPrimary else R.color.toolTextInactive))
+        label?.text = when {
+            enh == null -> "Enhance Audio"
+            enh.isEnabled -> "Studio: ON"
+            else -> "Studio: OFF"
+        }
+    }
+
+    private fun openAudioMediaPicker() {
         val picker = com.tharunbirla.librecuts.customviews.MediaPickerBottomSheet().apply {
             initialMediaType = com.tharunbirla.librecuts.customviews.MediaPickerBottomSheet.MediaType.AUDIO
             showCategoryTabs = false
@@ -5083,6 +5298,9 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun setupExoPlayer() {
+        currentDraftId = intent.getStringExtra("DRAFT_ID") ?: com.tharunbirla.librecuts.utils.DraftManager.createNewDraftId()
+        currentDraftTitle = intent.getStringExtra("DRAFT_TITLE")
+
         val projectUri = intent.getParcelableExtra<Uri>("PROJECT_URI")
         if (projectUri != null) {
             try {
@@ -5095,9 +5313,17 @@ class VideoEditingActivity : AppCompatActivity() {
             }
 
             try {
-                contentResolver.openInputStream(projectUri)?.use { inputStream ->
-                    val editRecipe = inputStream.bufferedReader().use { reader ->
+                val inputStream = if (projectUri.scheme == "file" && !projectUri.path.isNullOrBlank()) {
+                    File(projectUri.path!!).inputStream()
+                } else {
+                    contentResolver.openInputStream(projectUri)
+                }
+                inputStream?.use { stream ->
+                    val editRecipe = stream.bufferedReader().use { reader ->
                         com.tharunbirla.librecuts.utils.ProjectSerializer.deserialize(reader)
+                    }
+                    if (currentDraftTitle.isNullOrBlank()) {
+                        currentDraftTitle = editRecipe.projectName
                     }
                     val project = editRecipe.toVideoProject()
                     viewModel.loadProject(project)
@@ -5443,6 +5669,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
             textOverlayView?.currentPositionMs = currentGlobalPos
             imageOverlayView?.currentPositionMs = currentGlobalPos
+            aiCaptionsController?.onPlaybackPositionChanged(currentGlobalPos)
 
             if (isKeyframeEditingMode) {
                 updateDraggableOverlayFromKeyframes(currentGlobalPos)
@@ -5591,6 +5818,7 @@ class VideoEditingActivity : AppCompatActivity() {
         updateDurationDisplay(globalPos.toInt(), totalDuration.toInt())
         textOverlayView?.currentPositionMs = globalPos
         imageOverlayView?.currentPositionMs = globalPos
+        aiCaptionsController?.onPlaybackPositionChanged(globalPos)
 
         if (isKeyframeEditingMode) {
             updateDraggableOverlayFromKeyframes(globalPos)
@@ -5960,6 +6188,9 @@ class VideoEditingActivity : AppCompatActivity() {
                     
                     val isClipMuted = viewModel.project.value?.operations?.filterIsInstance<com.tharunbirla.librecuts.models.EditOperation.MuteClip>()
                         ?.find { it.index == index }?.isMuted ?: false
+                    val enhancedAudioOp = viewModel.project.value?.operations
+                        ?.filterIsInstance<com.tharunbirla.librecuts.models.EditOperation.EnhancedAudio>()
+                        ?.lastOrNull { it.isEnabled && it.sourceUri == item.uri }
 
                     videoSourceForChunk = if (item.isImage || isImageUri(item.uri)) {
                         com.google.android.exoplayer2.source.SilenceMediaSource(chunkDurationMs * 1000L)
@@ -5973,6 +6204,36 @@ class VideoEditingActivity : AppCompatActivity() {
                                 clippedSource,
                                 com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO
                             )
+                        } else if (enhancedAudioOp != null) {
+                            try {
+                                val enhPath = enhancedAudioOp.enhancedAudioUri.path
+                                val enhExists = enhPath == null || File(enhPath).exists()
+                                val enhClipStartUs = ((item.trimStartMs + offsetInVideoMs) * 1000L).coerceAtLeast(0L)
+                                val enhClipEndUs = enhClipStartUs + (chunkDurationMs * 1000L)
+                                if (enhExists && enhClipEndUs > enhClipStartUs) {
+                                    val videoOnly = com.google.android.exoplayer2.source.FilteringMediaSource(
+                                        clippedSource,
+                                        com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO
+                                    )
+                                    val enhMediaItem = com.google.android.exoplayer2.MediaItem.Builder()
+                                        .setUri(enhancedAudioOp.enhancedAudioUri)
+                                        .build()
+                                    val enhAudioClip = com.google.android.exoplayer2.source.ClippingMediaSource(
+                                        mediaSourceFactory.createMediaSource(enhMediaItem),
+                                        enhClipStartUs,
+                                        enhClipEndUs,
+                                        false,
+                                        false,
+                                        true
+                                    )
+                                    com.google.android.exoplayer2.source.MergingMediaSource(true, false, videoOnly, enhAudioClip)
+                                } else {
+                                    clippedSource
+                                }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Falling back to original audio for chunk: ${e.message}")
+                                clippedSource
+                            }
                         } else {
                             clippedSource
                         }
@@ -6087,7 +6348,7 @@ class VideoEditingActivity : AppCompatActivity() {
             val segmentView = layoutInflater.inflate(R.layout.item_sequence_segment, sequenceTrackContainer, false) as FrameLayout
             segmentView.clipChildren = false
             segmentView.clipToPadding = false
-            val segmentWidth = (item.trimmedDurationMs * pixelsPerMs).toInt()
+            val segmentWidth = maxOf(1, (item.trimmedDurationMs * pixelsPerMs).toInt())
             val segmentLeft = (accumulatedStartMs * pixelsPerMs).toInt()
             val params = FrameLayout.LayoutParams(segmentWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 leftMargin = segmentLeft
@@ -7629,6 +7890,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        flushAutoSaveImmediately()
         if (::player.isInitialized) {
             player.pause()
         }
@@ -7636,6 +7898,9 @@ class VideoEditingActivity : AppCompatActivity() {
         activeRenderJobs.clear()
         frameExtractionJob?.cancel()
         previewJob?.cancel()
+        aiTranscriptController?.cancelActiveJob()
+        aiCaptionsController?.cancel()
+        studioAudioController?.cancel()
     }
 
     override fun onDestroy() {
@@ -7646,6 +7911,9 @@ class VideoEditingActivity : AppCompatActivity() {
         androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(this).unregisterReceiver(proxyReceiver)
         frameExtractionJob?.cancel()
         previewJob?.cancel()
+        aiTranscriptController?.cancelActiveJob()
+        aiCaptionsController?.cancel()
+        studioAudioController?.cancel()
         clearFrameCache()
         extractedFrames.forEach { if (!it.isRecycled) it.recycle() }
         draggableTextOverlay?.deactivate()
@@ -7935,32 +8203,60 @@ class VideoEditingActivity : AppCompatActivity() {
         bottomSheet.show()
     }
 
+    private fun scheduleAutoSave(project: VideoProject) {
+        val draftId = currentDraftId ?: com.tharunbirla.librecuts.utils.DraftManager.createNewDraftId().also {
+            currentDraftId = it
+        }
+        val title = currentDraftTitle?.takeIf { it.isNotBlank() }
+            ?: project.sourceName.substringBeforeLast('.').ifBlank { "Untitled Project" }
+        val durationMs = getTotalSequenceDuration().takeIf { it > 0L } ?: originalMainVideoDurationMs
+        val localThumbPath = if (::tempInputFile.isInitialized) tempInputFile.absolutePath else null
+        val appCtx = applicationContext
+
+        autoSaveJob?.cancel()
+        autoSaveJob = lifecycleScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(250L)
+            com.tharunbirla.librecuts.utils.DraftManager.saveDraft(
+                context = appCtx,
+                draftId = draftId,
+                title = title,
+                project = project,
+                durationMs = durationMs,
+                thumbnailSourcePath = localThumbPath
+            )
+            withContext(Dispatchers.Main) {
+                viewModel.markProjectSaved()
+            }
+        }
+    }
+
+    private fun flushAutoSaveImmediately() {
+        val project = viewModel.project.value ?: return
+        val draftId = currentDraftId ?: return
+        val title = currentDraftTitle?.takeIf { it.isNotBlank() }
+            ?: project.sourceName.substringBeforeLast('.').ifBlank { "Untitled Project" }
+        val durationMs = getTotalSequenceDuration().takeIf { it > 0L } ?: originalMainVideoDurationMs
+        val localThumbPath = if (::tempInputFile.isInitialized) tempInputFile.absolutePath else null
+        val appCtx = applicationContext
+
+        autoSaveJob?.cancel()
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            com.tharunbirla.librecuts.utils.DraftManager.saveDraft(
+                context = appCtx,
+                draftId = draftId,
+                title = title,
+                project = project,
+                durationMs = durationMs,
+                thumbnailSourcePath = localThumbPath
+            )
+        }
+        viewModel.markProjectSaved()
+    }
+
     private fun showQuitConfirmationDialog() {
-        if (!viewModel.hasUnsavedEdits.value) {
-            finish()
-            return
-        }
-
-        val bottomSheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_unsaved_changes, null)
-
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSaveAndQuit).setBounceClickListener {
-            bottomSheet.dismiss()
-            shouldQuitAfterSave = true
-            saveProjectLauncher.launch("project.lcprj")
-        }
-
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnKeepEditing).setBounceClickListener {
-            bottomSheet.dismiss()
-        }
-
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnDiscard).setBounceClickListener {
-            bottomSheet.dismiss()
-            finish()
-        }
-
-        bottomSheet.setContentView(view)
-        bottomSheet.show()
+        // CapCut-style auto-save: flush latest draft immediately and exit cleanly back to Home
+        flushAutoSaveImmediately()
+        finish()
     }
 
     private fun getSnapTargetsMs(): List<Long> {

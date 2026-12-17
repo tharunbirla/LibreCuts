@@ -14,7 +14,8 @@ data class VideoProject(
     val scrubProxyUri: Uri? = null,
     val operations: List<EditOperation> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val lastModifiedAt: Long = System.currentTimeMillis()
+    val lastModifiedAt: Long = System.currentTimeMillis(),
+    val transcript: TranscriptDocument? = null
 ) : Serializable {
     
     /**
@@ -96,7 +97,8 @@ data class EditRecipe(
     val scrubProxyUri: Uri? = null,
     val operations: List<EditOperation> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val lastModifiedAt: Long = System.currentTimeMillis()
+    val lastModifiedAt: Long = System.currentTimeMillis(),
+    val transcript: TranscriptDocument? = null
 ) : Serializable {
     
     /**
@@ -109,7 +111,8 @@ data class EditRecipe(
             scrubProxyUri = scrubProxyUri,
             operations = operations,
             createdAt = createdAt,
-            lastModifiedAt = lastModifiedAt
+            lastModifiedAt = lastModifiedAt,
+            transcript = transcript
         )
     }
     
@@ -125,7 +128,8 @@ data class EditRecipe(
                 scrubProxyUri = project.scrubProxyUri,
                 operations = project.operations,
                 createdAt = project.createdAt,
-                lastModifiedAt = project.lastModifiedAt
+                lastModifiedAt = project.lastModifiedAt,
+                transcript = project.transcript
             )
         }
     }

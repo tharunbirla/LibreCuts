@@ -542,6 +542,24 @@
                 android:layout_marginBottom="4dp" />
         </LinearLayout>
 
+        <!-- AI Interactive Timeline Dock (replaces bottom nav while keeping timeline live) -->
+        <include
+            android:id="@+id/aiTranscriptPanel"
+            layout="@layout/ai_transcript_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:visibility="gone" />
+
+        <!-- CapCut-Style Interactive AI Captions Panel (opened from Text / Subtitles) -->
+        <include
+            android:id="@+id/aiCaptionsPanel"
+            layout="@layout/ai_captions_panel"
+            android:layout_width="match_parent"
+            android:layout_height="260dp"
+            android:layout_marginTop="6dp"
+            android:visibility="gone" />
+
         <!-- Text Editing Toolbar (inline mode, hidden by default) -->
         <include
             android:id="@+id/textEditingToolbar"
@@ -564,6 +582,15 @@
         <include
             android:id="@+id/videoEditingToolbar"
             layout="@layout/video_editing_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
+
+        <!-- Audio Section Toolbar (Import Audio / Enhance Audio, hidden by default) -->
+        <include
+            android:id="@+id/audioSectionToolbar"
+            layout="@layout/audio_section_toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -644,6 +671,31 @@
                 android:gravity="center"
                 android:paddingVertical="8dp"
                 android:paddingHorizontal="8dp">
+
+                <!-- AI Edit (Timeline Cuts, Highlights & Q&A) -->
+                <LinearLayout
+                    android:layout_width="60dp"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="center">
+                    <ImageButton
+                        android:id="@+id/btnAiEdit"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@drawable/tool_button_inactive"
+                        android:src="@drawable/ic_star_24"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter"
+                        app:tint="@color/colorPrimary" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/str_ai_edit"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/colorPrimary"/>
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="60dp"

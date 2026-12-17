@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/captionChunkRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="8dp"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/bg_ai_chip">
+
+    <!-- Clickable Timestamp Pill (jumps video playhead to this chunk) -->
+    <TextView
+        android:id="@+id/tvCaptionTimestamp"
+        android:layout_width="wrap_content"
+        android:layout_height="28dp"
+        android:gravity="center"
+        android:paddingHorizontal="8dp"
+        android:background="@drawable/bg_ai_chip_active"
+        android:text="0:00"
+        android:textColor="@color/colorPrimary"
+        android:textSize="11sp"
+        android:fontFamily="sans-serif-medium"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <!-- Tappable Caption Chunk Text (tap to edit inline) -->
+    <TextView
+        android:id="@+id/tvCaptionChunkText"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginHorizontal="10dp"
+        android:textColor="@color/textColor"
+        android:textSize="14sp"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <!-- Delete Chunk Button -->
+    <ImageButton
+        android:id="@+id/btnDeleteCaptionChunk"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_delete_24"
+        android:padding="5dp"
+        android:scaleType="fitCenter"
+        android:contentDescription="Delete Caption"
+        app:tint="@color/iconSecondary" />
+</LinearLayout>

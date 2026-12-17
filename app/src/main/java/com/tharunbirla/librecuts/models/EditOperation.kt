@@ -411,6 +411,24 @@ sealed class EditOperation : Serializable {
     ) : EditOperation() {
         enum class BackgroundType { COLOR, IMAGE, BLUR }
     }
+
+    /**
+     * Studio-enhanced audio mapped 1:1 to a source video URI.
+     * Because the enhanced track preserves the exact duration of sourceUri,
+     * all timeline trims, splits, and AI cuts stay frame-accurate and lip-synced.
+     */
+    data class EnhancedAudio(
+        val sourceUri: Uri,
+        val enhancedAudioUri: Uri,
+        val providerName: String = "cleanvoice",
+        val isEnabled: Boolean = true,
+        val wetDryMix: Float = 1.0f,
+        val id: String = System.nanoTime().toString()
+    ) : EditOperation() {
+        init {
+            require(wetDryMix in 0f..1f) { "wetDryMix must be in 0.0..1.0" }
+        }
+    }
 }
 
 data class SubtitleCue(
@@ -486,4 +504,5 @@ val EditOperation.id: String
         is EditOperation.AddSubtitles -> id
         is EditOperation.Adjust -> id
         is EditOperation.CanvasBackground -> id
+        is EditOperation.EnhancedAudio -> id
     }

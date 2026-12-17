@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:orientation="horizontal"
+    android:gravity="center"
+    android:background="@drawable/bg_bottom_nav_docked"
+    android:paddingVertical="8dp"
+    android:paddingHorizontal="8dp"
+    android:elevation="12dp">
+
+    <!-- Close -->
+    <LinearLayout
+        android:layout_width="76dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center">
+        <ImageButton
+            android:id="@+id/btnAudioSectionCancel"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/tool_button_inactive"
+            android:src="@drawable/ic_close_24"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            app:tint="@color/toolTextInactive" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/cancel"
+            android:textSize="11sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/toolTextInactive" />
+    </LinearLayout>
+
+    <!-- Import Audio -->
+    <LinearLayout
+        android:layout_width="96dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center">
+        <ImageButton
+            android:id="@+id/btnAudioSectionImport"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/tool_button_inactive"
+            android:src="@drawable/ic_audio_24"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            app:tint="@color/toolTextInactive" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Import Audio"
+            android:textSize="11sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/toolTextInactive" />
+    </LinearLayout>
+
+    <!-- Enhance Audio -->
+    <LinearLayout
+        android:layout_width="96dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center">
+        <ImageButton
+            android:id="@+id/btnAudioSectionEnhance"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/tool_button_inactive"
+            android:src="@drawable/ic_tune_24"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            app:tint="@color/toolTextInactive" />
+        <TextView
+            android:id="@+id/tvAudioSectionEnhanceLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Enhance Audio"
+            android:textSize="11sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/toolTextInactive" />
+    </LinearLayout>
+
+</LinearLayout>

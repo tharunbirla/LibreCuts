@@ -52,13 +52,31 @@
             android:paddingVertical="16dp">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnUploadSrt"
+                android:id="@+id/btnOpenAiCaptions"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/str_upload_subtitle_file"
+                android:layout_marginBottom="10dp"
+                android:text="AI Captions"
                 android:textAllCaps="false"
                 android:textColor="@color/onPrimaryContainer"
                 android:backgroundTint="@color/colorPrimary"
+                app:icon="@drawable/ic_star_24"
+                app:iconTint="@color/onPrimaryContainer"
+                app:cornerRadius="24dp"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="8dp"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif-medium"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUploadSrt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:text="@string/str_upload_subtitle_file"
+                android:textAllCaps="false"
+                android:textColor="@color/textColor"
+                app:strokeColor="@color/outline"
                 app:cornerRadius="24dp"
                 android:paddingHorizontal="24dp"
                 android:paddingVertical="8dp"
@@ -110,6 +128,17 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium" />
+
+                 <ImageButton
+                    android:id="@+id/btnEditCaptionChunks"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_edit_24"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    app:tint="@color/colorPrimary"
+                    android:contentDescription="Edit Captions" />
 
                  <ImageButton
                     android:id="@+id/btnChangeSrt"
