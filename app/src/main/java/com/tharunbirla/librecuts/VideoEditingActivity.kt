@@ -8254,9 +8254,34 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun showQuitConfirmationDialog() {
-        // CapCut-style auto-save: flush latest draft immediately and exit cleanly back to Home
-        flushAutoSaveImmediately()
-        finish()
+        // CapCut-style auto-save: wait for final atomic save on IO, then exit cleanly back to Home
+        val project = viewModel.project.value
+        val draftId = currentDraftId
+        if (project == null || draftId == null) {
+            finish()
+            return
+        }
+        val title = currentDraftTitle?.takeIf { it.isNotBlank() }
+            ?: project.sourceName.substringBeforeLast('.').ifBlank { "Untitled Project" }
+        val durationMs = getTotalSequenceDuration().takeIf { it > 0L } ?: originalMainVideoDurationMs
+        val localThumbPath = if (::tempInputFile.isInitialized) tempInputFile.absolutePath else null
+        val appCtx = applicationContext
+
+        autoSaveJob?.cancel()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                com.tharunbirla.librecuts.utils.DraftManager.saveDraft(
+                    context = appCtx,
+                    draftId = draftId,
+                    title = title,
+                    project = project,
+                    durationMs = durationMs,
+                    thumbnailSourcePath = localThumbPath
+                )
+            }
+            viewModel.markProjectSaved()
+            finish()
+        }
     }
 
     private fun getSnapTargetsMs(): List<Long> {

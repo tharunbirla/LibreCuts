@@ -123,6 +123,7 @@ object DraftManager {
         }
     }
 
+    @Synchronized
     fun listDrafts(context: Context): List<DraftMeta> {
         val dirs = mutableListOf<File>()
         getProjectsRoot(context).listFiles()?.filter { it.isDirectory }?.let { dirs.addAll(it) }
