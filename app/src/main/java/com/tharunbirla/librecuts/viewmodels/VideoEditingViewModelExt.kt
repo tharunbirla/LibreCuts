@@ -434,3 +434,95 @@ fun VideoEditingViewModel.setScrubProxyUri(dependencyId: String, proxyUri: Uri) 
         }
     })
 }
+
+// ── AI Rough-Cut, Transcript, Captions & Studio Audio Commands ──────────────
+
+fun VideoEditingViewModel.applyAiTranscriptCuts(
+    plan: com.tharunbirla.librecuts.ai.compiler.CompiledCutPlan,
+    updatedTranscript: com.tharunbirla.librecuts.models.TranscriptDocument,
+    sourceDurationMs: Long,
+    description: String = "AI Rough Cut"
+) {
+    executeCommand(MutateProjectCommand(description) { project ->
+        com.tharunbirla.librecuts.ai.compiler.TimelineCutCompiler.applyCutPlanToProject(
+            project = project,
+            sourceDurationMs = sourceDurationMs,
+            plan = plan,
+            updatedTranscript = updatedTranscript
+        )
+    })
+}
+
+fun VideoEditingViewModel.updateTranscriptOnly(
+    updatedTranscript: com.tharunbirla.librecuts.models.TranscriptDocument
+) {
+    executeCommand(MutateProjectCommand("Save Transcript") { project ->
+        project.copy(transcript = updatedTranscript)
+    })
+}
+
+fun VideoEditingViewModel.applyAiGeneratedSubtitles(
+    subtitlesUri: Uri,
+    srtContent: String,
+    cues: List<com.tharunbirla.librecuts.models.SubtitleCue>,
+    fileName: String = "ai_captions.srt",
+    color: String = "#FFFFFF",
+    backgroundColor: String = "#99000000",
+    fontSize: Int = 22,
+    position: TextPosition = TextPosition.BOTTOM_CENTER
+) {
+    val existing = project.value?.operations?.filterIsInstance<EditOperation.AddSubtitles>()?.firstOrNull()
+    val subOp = EditOperation.AddSubtitles(
+        subtitlesUri = subtitlesUri,
+        srtContent = srtContent,
+        fileName = fileName,
+        cues = cues,
+        color = existing?.color ?: color,
+        backgroundColor = existing?.backgroundColor ?: backgroundColor,
+        fontSize = existing?.fontSize ?: fontSize,
+        position = existing?.position ?: position,
+        relativeX = existing?.relativeX,
+        relativeY = existing?.relativeY,
+        fontPath = existing?.fontPath,
+        captionStyle = existing?.captionStyle ?: com.tharunbirla.librecuts.models.CaptionStyleConfig()
+    )
+    executeCommand(ReplaceAllOfTypeCommand(EditOperation.AddSubtitles::class.java, listOf(subOp), "AI Auto Captions"))
+}
+
+fun VideoEditingViewModel.setEnhancedAudio(
+    sourceUri: Uri,
+    enhancedAudioUri: Uri,
+    providerName: String,
+    wetDryMix: Float = 1.0f
+) {
+    executeCommand(MutateListCommand("Studio Sound Enhance") { ops ->
+        val filtered = ops.filterNot { it is EditOperation.EnhancedAudio && it.sourceUri == sourceUri }
+        filtered + EditOperation.EnhancedAudio(
+            sourceUri = sourceUri,
+            enhancedAudioUri = enhancedAudioUri,
+            providerName = providerName,
+            isEnabled = true,
+            wetDryMix = wetDryMix
+        )
+    })
+}
+
+fun VideoEditingViewModel.toggleEnhancedAudio(sourceUri: Uri, enabled: Boolean) {
+    executeCommand(MutateListCommand(if (enabled) "Enable Studio Sound" else "Bypass Studio Sound") { ops ->
+        ops.map { op ->
+            if (op is EditOperation.EnhancedAudio && op.sourceUri == sourceUri) {
+                op.copy(isEnabled = enabled)
+            } else op
+        }
+    })
+}
+
+fun VideoEditingViewModel.updateEnhancedAudioMix(sourceUri: Uri, wetDryMix: Float) {
+    executeCommand(MutateListCommand("Adjust Studio Sound Mix") { ops ->
+        ops.map { op ->
+            if (op is EditOperation.EnhancedAudio && op.sourceUri == sourceUri) {
+                op.copy(wetDryMix = wetDryMix.coerceIn(0f, 1f))
+            } else op
+        }
+    })
+}

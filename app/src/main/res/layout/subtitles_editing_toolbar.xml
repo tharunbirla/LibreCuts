@@ -3,241 +3,1090 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:background="@android:color/transparent">
+    android:background="@android:color/transparent"
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:background="@drawable/bg_bottom_nav_docked"
-        android:paddingVertical="16dp"
-        android:paddingHorizontal="16dp"
-        android:elevation="12dp">
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
-        <RelativeLayout
+        <!-- Header -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp">
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_closed_caption_24"
+                app:tint="@color/colorPrimary" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/tvSubtitleFileName"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_centerInParent="true"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
                 android:text="@string/str_subtitles"
                 android:textColor="@color/textColor"
-                android:textSize="18sp" />
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/chipStudioApplyToAll"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_ai_chip_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="Apply to all"
+                android:textColor="@color/textColor"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnEditCaptionChunks"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Edit Captions"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_edit_24"
+                android:visibility="gone"
+                app:tint="@color/colorPrimary" />
+
+            <ImageButton
+                android:id="@+id/btnChangeSrt"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Change Subtitle File"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_swap_24"
+                android:visibility="gone"
+                app:tint="@color/iconSecondary" />
+
+            <ImageButton
+                android:id="@+id/btnDeleteSrt"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Remove Subtitles"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_delete_24"
+                android:visibility="gone"
+                app:tint="#FF453A" />
 
             <ImageButton
                 android:id="@+id/btnCloseSubtitlesSheet"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_alignParentEnd="true"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_close_24"
-                android:padding="8dp"
+                android:contentDescription="Close"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
+                android:src="@drawable/ic_close_24"
                 app:tint="@color/activeTool" />
-        </RelativeLayout>
+        </LinearLayout>
 
         <!-- No subtitles state -->
         <LinearLayout
             android:id="@+id/layoutNoSubtitles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
             android:gravity="center"
-            android:paddingVertical="16dp">
+            android:orientation="vertical"
+            android:paddingVertical="14dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenAiCaptions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:backgroundTint="@color/colorPrimary"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="8dp"
+                android:text="AI Captions"
+                android:textAllCaps="false"
+                android:textColor="@color/onPrimaryContainer"
+                android:textSize="14sp"
+                app:cornerRadius="24dp"
+                app:icon="@drawable/ic_star_24"
+                app:iconTint="@color/onPrimaryContainer" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnUploadSrt"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/str_upload_subtitle_file"
-                android:textAllCaps="false"
-                android:textColor="@color/onPrimaryContainer"
-                android:backgroundTint="@color/colorPrimary"
-                app:cornerRadius="24dp"
+                android:fontFamily="sans-serif-medium"
                 android:paddingHorizontal="24dp"
                 android:paddingVertical="8dp"
+                android:text="@string/str_upload_subtitle_file"
+                android:textAllCaps="false"
+                android:textColor="@color/textColor"
                 android:textSize="14sp"
-                android:fontFamily="sans-serif-medium"/>
-            
+                app:cornerRadius="24dp"
+                app:strokeColor="@color/outline" />
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="@string/str_supports_standard_srt_formatte"
                 android:textColor="@color/outline"
-                android:textSize="12sp"/>
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Subtitles active state -->
+        <!-- Active subtitles: CapCut-style Templates & Styling Studio -->
         <LinearLayout
             android:id="@+id/layoutHasSubtitles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:visibility="gone"
-            android:paddingVertical="8dp">
+            android:visibility="gone">
 
+            <!-- 4 Category Tabs -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="@drawable/bg_bottom_nav"
-                android:padding="8dp"
-                android:layout_marginBottom="12dp">
-
-                <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_closed_caption_24"
-                    app:tint="@color/colorPrimary" />
+                android:layout_marginBottom="10dp"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/tvSubtitleFileName"
+                    android:id="@+id/tabCaptionTemplates"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:text="@string/str_subtitles_srt"
+                    android:background="@drawable/bg_ai_chip_active"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="Templates"
                     android:textColor="@color/textColor"
-                    android:textSize="14sp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium" />
+                    android:textSize="12sp" />
 
-                 <ImageButton
-                    android:id="@+id/btnChangeSrt"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_swap_24"
-                    android:padding="8dp"
-                    android:scaleType="fitCenter"
-                    app:tint="@color/colorPrimary"
-                    android:contentDescription="Change Subtitle File" />
+                <TextView
+                    android:id="@+id/tabCaptionText"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ai_chip"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="Text"
+                    android:textColor="@color/iconSecondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tabCaptionHighlight"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ai_chip"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="Highlight"
+                    android:textColor="@color/iconSecondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tabCaptionBackground"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_ai_chip"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="Background"
+                    android:textColor="@color/iconSecondary"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- Subtitle Font Row -->
-            <LinearLayout
+            <!-- Scrollable compact controls body so video preview stays large -->
+            <androidx.core.widget.NestedScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="8dp">
+                android:layout_height="205dp"
+                android:overScrollMode="never"
+                android:scrollbars="none">
 
-                <TextView
-                    android:layout_width="60dp"
-                    android:layout_height="wrap_content"
-                    android:text="Font"
-                    android:textColor="@color/textColor"
-                    android:textSize="14sp"
-                    android:fontFamily="sans-serif-medium" />
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
-                <LinearLayout
-                    android:id="@+id/btnSelectSubtitleFont"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingHorizontal="12dp"
-                    android:background="@drawable/tool_button_inactive"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:id="@+id/tvSelectedSubtitleFontName"
-                        android:layout_width="0dp"
+                    <!-- TAB 1: TEMPLATES & DISPLAY MODE -->
+                    <LinearLayout
+                        android:id="@+id/panelCaptionTemplates"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Roboto Regular"
-                        android:textColor="@color/textColor"
-                        android:textSize="14sp"
-                        android:ellipsize="end"
-                        android:maxLines="1" />
+                        android:orientation="vertical"
+                        android:visibility="visible">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:src="@drawable/ic_arrow_drop_down_24"
-                        app:tint="@color/textColor" />
-                </LinearLayout>
-            </LinearLayout>
+                        <!-- Display Mode Row: Sentence (Default) | 3 Words | 1 Word -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-            <!-- Font Size Slider Row -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="12dp">
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Display"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
 
-                <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_text_24"
-                    app:tint="@color/iconSecondary" />
+                            <TextView
+                                android:id="@+id/chipDisplaySentence"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Sentence"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
 
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/subtitleFontSizeSlider"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:valueFrom="10.0"
-                    android:valueTo="80.0"
-                    android:value="22.0"
-                    android:stepSize="1.0"
-                    app:thumbColor="@color/colorPrimary"
-                    app:trackColorActive="@color/colorPrimary" />
+                            <TextView
+                                android:id="@+id/chipDisplayThreeWords"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="3 Words"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
 
-                <TextView
-                    android:id="@+id/tvSubtitleFontSizeValue"
-                    android:layout_width="40dp"
-                    android:layout_height="wrap_content"
-                    android:gravity="end"
-                    android:text="@string/str_22"
-                    android:textColor="@color/textColor"
-                    android:textSize="14sp"
-                    android:fontFamily="sans-serif-medium" />
-            </LinearLayout>
+                            <TextView
+                                android:id="@+id/chipDisplayOneWord"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="1 Word"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+                        </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center"
-                android:layout_marginTop="8dp">
+                        <!-- Visual Template Carousel -->
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rvCaptionTemplates"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clipToPadding="false"
+                            android:overScrollMode="never" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDeleteSrt"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/str_remove"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:textAllCaps="false"
-                    android:textColor="#F44336"
-                    app:strokeColor="#F44336"
-                    app:cornerRadius="24dp"
-                    android:layout_marginEnd="12dp"/>
+                        <!-- Quick Text Case Row inside Templates for fast access -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSaveSubtitles"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/str_save"
-                    android:backgroundTint="@color/colorPrimary"
-                    android:textColor="@android:color/white"
-                    app:cornerRadius="24dp"
-                    android:textAllCaps="false"/>
-            </LinearLayout>
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Case"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipQuickCaseNormal"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Aa"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipQuickCaseUpper"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="AA"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipQuickCaseLower"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="aa"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipQuickCaseTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Ab"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- TAB 2: TEXT (FOREGROUND COLOR, OPACITY, FONT, SIZE, CASE, STROKE, SHADOW/GLOW) -->
+                    <LinearLayout
+                        android:id="@+id/panelCaptionText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- Font + Bold/Italic -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:id="@+id/btnSelectSubtitleFont"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="10dp">
+
+                                <TextView
+                                    android:id="@+id/tvSelectedSubtitleFontName"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="Roboto Regular"
+                                    android:textColor="@color/textColor"
+                                    android:textSize="12sp" />
+
+                                <ImageView
+                                    android:layout_width="18dp"
+                                    android:layout_height="18dp"
+                                    android:src="@drawable/ic_arrow_drop_down_24"
+                                    app:tint="@color/iconSecondary" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/chipCaptionBold"
+                                android:layout_width="38dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-black"
+                                android:gravity="center"
+                                android:text="B"
+                                android:textColor="@color/textColor"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/chipCaptionItalic"
+                                android:layout_width="38dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="serif"
+                                android:gravity="center"
+                                android:text="I"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="13sp"
+                                android:textStyle="italic" />
+
+                            <TextView
+                                android:id="@+id/chipCaptionShadow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:paddingHorizontal="10dp"
+                                android:text="Shadow"
+                                android:textColor="@color/textColor"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipCaptionGlow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="36dp"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:paddingHorizontal="10dp"
+                                android:text="Glow"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <!-- Foreground Color Swatches -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Color"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <HorizontalScrollView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:overScrollMode="never"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/containerTextColors"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+
+                        <!-- Size Slider -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Size"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/subtitleFontSizeSlider"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="1.0"
+                                android:value="22.0"
+                                android:valueFrom="10.0"
+                                android:valueTo="80.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvSubtitleFontSizeValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="@string/str_22"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Foreground Text Opacity -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Opacity"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderTextOpacity"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="5.0"
+                                android:value="100.0"
+                                android:valueFrom="10.0"
+                                android:valueTo="100.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvTextOpacityValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="100%"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Outline / Stroke Width -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Stroke"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderStrokeWidth"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="0.5"
+                                android:value="1.5"
+                                android:valueFrom="0.0"
+                                android:valueTo="10.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvStrokeWidthValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="1.5"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- TAB 3: ACTIVE WORD HIGHLIGHT (COLOR, PILL COLOR, OPACITY, ROUNDING, ANIMATION) -->
+                    <LinearLayout
+                        android:id="@+id/panelCaptionHighlight"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- Highlight Style Mode -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Style"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipHighlightColor"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Color"
+                                android:textColor="@color/textColor"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipHighlightPill"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Pill"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipHighlightBoth"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Both"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipHighlightOff"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_weight="0.8"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Off"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <!-- Word Motion / Animation -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Motion"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/chipAnimNone"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip_active"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Static"
+                                android:textColor="@color/textColor"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipAnimPop"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Pop"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/chipAnimFade"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_ai_chip"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:text="Fade"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <!-- Active Word Text Color Swatches -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Word"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <HorizontalScrollView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:overScrollMode="never"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/containerActiveWordColors"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+
+                        <!-- Highlight Pill Color Swatches -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Pill"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <HorizontalScrollView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:overScrollMode="never"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/containerHighlightPillColors"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+
+                        <!-- Highlight Pill Opacity -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Opacity"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderHighlightOpacity"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="5.0"
+                                android:value="100.0"
+                                android:valueFrom="0.0"
+                                android:valueTo="100.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvHighlightOpacityValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="100%"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Highlight Pill Rounding -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Round"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderHighlightRounding"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="1.0"
+                                android:value="10.0"
+                                android:valueFrom="0.0"
+                                android:valueTo="32.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvHighlightRoundingValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="10"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Sync Timing Offset (-500ms..+500ms) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Sync"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderCaptionSyncOffset"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="25.0"
+                                android:value="0.0"
+                                android:valueFrom="-500.0"
+                                android:valueTo="500.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvCaptionSyncOffsetValue"
+                                android:layout_width="44dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="0ms"
+                                android:textColor="@color/textColor"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- TAB 4: BACKGROUND BOX (COLOR, OPACITY, ROUNDING, PADDING) -->
+                    <LinearLayout
+                        android:id="@+id/panelCaptionBackground"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- Background Color Swatches (includes None) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Color"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <HorizontalScrollView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:overScrollMode="never"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/containerBgColors"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+
+                        <!-- Background Opacity -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Opacity"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderBgOpacity"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="5.0"
+                                android:value="55.0"
+                                android:valueFrom="0.0"
+                                android:valueTo="100.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvBgOpacityValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="55%"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Background Rounding -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Round"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderBgRounding"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="1.0"
+                                android:value="12.0"
+                                android:valueFrom="0.0"
+                                android:valueTo="32.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvBgRoundingValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="12"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Background Padding -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="58dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:text="Padding"
+                                android:textColor="@color/iconSecondary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/sliderBgPadding"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:stepSize="1.0"
+                                android:value="12.0"
+                                android:valueFrom="0.0"
+                                android:valueTo="28.0"
+                                app:thumbColor="@color/colorPrimary"
+                                app:trackColorActive="@color/colorPrimary" />
+
+                            <TextView
+                                android:id="@+id/tvBgPaddingValue"
+                                android:layout_width="36dp"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="end"
+                                android:text="12"
+                                android:textColor="@color/textColor"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </FrameLayout>
+            </androidx.core.widget.NestedScrollView>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

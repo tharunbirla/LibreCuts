@@ -45,6 +45,31 @@
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
 
+        <!-- AI Edit Selected Clip -->
+        <LinearLayout
+            android:layout_width="60dp"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center">
+            <ImageButton
+                android:id="@+id/btnVideoAiEdit"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/tool_button_inactive"
+                android:src="@drawable/ic_star_24"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                app:tint="@color/colorPrimary" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/str_ai_edit"
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/colorPrimary"/>
+        </LinearLayout>
+
         <!-- Trim -->
         <LinearLayout
             android:layout_width="60dp"

@@ -364,9 +364,21 @@ sealed class EditOperation : Serializable {
         val relativeX: Float? = null,
         val relativeY: Float? = null,
         val fontPath: String? = null,
+        val captionStyle: CaptionStyleConfig? = null,
         val id: String = System.nanoTime().toString()
     ) : EditOperation() {
         fun hasCustomPosition(): Boolean = relativeX != null && relativeY != null
+
+        fun resolvedCaptionStyle(): CaptionStyleConfig =
+            captionStyle ?: CaptionStyleConfig(
+                textColor = color.ifBlank { "#FFFFFF" },
+                backgroundColor = if (backgroundColor.equals("none", ignoreCase = true) || backgroundColor.isBlank()) {
+                    "#000000"
+                } else {
+                    backgroundColor
+                },
+                backgroundOpacity = if (backgroundColor.equals("none", ignoreCase = true)) 0.55f else 0.7f
+            )
     }
 
     /**
@@ -411,12 +423,35 @@ sealed class EditOperation : Serializable {
     ) : EditOperation() {
         enum class BackgroundType { COLOR, IMAGE, BLUR }
     }
+
+    /**
+     * Studio-enhanced audio mapped 1:1 to a source video URI.
+     * Because the enhanced track preserves the exact duration of sourceUri,
+     * all timeline trims, splits, and AI cuts stay frame-accurate and lip-synced.
+     */
+    data class EnhancedAudio(
+        val sourceUri: Uri,
+        val enhancedAudioUri: Uri,
+        val providerName: String = "cleanvoice",
+        val isEnabled: Boolean = true,
+        val wetDryMix: Float = 1.0f,
+        val id: String = System.nanoTime().toString()
+    ) : EditOperation() {
+        init {
+            require(wetDryMix in 0f..1f) { "wetDryMix must be in 0.0..1.0" }
+        }
+    }
 }
 
 data class SubtitleCue(
     val startTimeMs: Long,
     val endTimeMs: Long,
-    val text: String
+    val text: String,
+    val words: List<SubtitleWord>? = null,
+    val relativeX: Float? = null,
+    val relativeY: Float? = null,
+    val fontSizeOverride: Int? = null,
+    val styleOverride: CaptionStyleConfig? = null
 ) : java.io.Serializable
 
 
@@ -486,4 +521,5 @@ val EditOperation.id: String
         is EditOperation.AddSubtitles -> id
         is EditOperation.Adjust -> id
         is EditOperation.CanvasBackground -> id
+        is EditOperation.EnhancedAudio -> id
     }

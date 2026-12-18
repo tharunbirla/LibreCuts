@@ -2,39 +2,116 @@ name: Release APK
 
 on:
   push:
-    tags: ['v*']
+    branches:
+      - fork-release
+      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to auto-increment v<versionName>-ai.<N>)'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Verify tag matches app versionName
-        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve release metadata & auto-tag
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          app_version=$(sed -nE 's/.*versionName[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle | head -1)
-          if [ -z "$app_version" ]; then
-            echo "Could not parse versionName from app/build.gradle" >&2
-            exit 1
+          if [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+            if echo "$tag" | grep -q "-"; then
+              prerelease="true"
+            else
+              prerelease="false"
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+            prerelease="${INPUT_PRERELEASE:-true}"
+          else
+            app_version=$(sed -nE 's/.*versionName[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle | head -1)
+            app_version="${app_version:-1.0}"
+            prefix="v${app_version}-ai"
+            last_num=0
+            for t in $(git tag -l "${prefix}.*"); do
+              suffix="${t#${prefix}.}"
+              case "$suffix" in
+                ''|*[!0-9]*) ;;
+                *)
+                  if [ "$suffix" -gt "$last_num" ]; then
+                    last_num="$suffix"
+                  fi
+                  ;;
+              esac
+            done
+            next_num=$((last_num + 1))
+            tag="${prefix}.${next_num}"
+            prerelease="${INPUT_PRERELEASE:-true}"
           fi
-          if [ "$tag_version" != "$app_version" ]; then
-            echo "Tag $GITHUB_REF_NAME (=> $tag_version) does not match app versionName ($app_version)" >&2
-            exit 1
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $tag (prerelease=$prerelease)"
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets found: building signed release APKs."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not set: falling back to installable debug-signed APKs."
           fi
-          echo "Tag matches versionName: $app_version"
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v6
-      - run: chmod +x gradlew && ./gradlew assembleRelease
-      - uses: r0adkll/sign-android-release@v1
-        id: sign
+
+      - name: Run unit tests
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest
+
+      - name: Build release APKs
+        if: steps.signing.outputs.enabled == 'true'
+        run: ./gradlew assembleRelease
+
+      - name: Sign release APKs
+        if: steps.signing.outputs.enabled == 'true'
+        uses: r0adkll/sign-android-release@v1
         env:
           BUILD_TOOLS_VERSION: '34.0.0'
         with:
@@ -43,17 +120,44 @@ jobs:
           alias: ${{ secrets.KEY_ALIAS }}
           keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
-      - name: Rename signed APKs
+
+      - name: Build installable debug APKs (fallback when signing secrets are unset)
+        if: steps.signing.outputs.enabled != 'true'
+        run: ./gradlew assembleDebug
+
+      - name: Collect release artifacts & checksums
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          SIGNED: ${{ steps.signing.outputs.enabled }}
         run: |
           mkdir -p release-artifacts
-          for apk in app/build/outputs/apk/release/app-*-release-unsigned-signed.apk; do
-            [ -f "$apk" ] || continue
-            name=$(basename "$apk")
-            arch=$(printf '%s' "$name" | sed -E 's/^app-(.+)-release-unsigned-signed\.apk$/\1/')
-            cp "$apk" "release-artifacts/LibreCuts-${arch}.apk"
-          done
+          if [ "$SIGNED" = "true" ]; then
+            for apk in app/build/outputs/apk/release/app-*-release-unsigned-signed.apk; do
+              [ -f "$apk" ] || continue
+              name=$(basename "$apk")
+              arch=$(printf '%s' "$name" | sed -E 's/^app-(.+)-release-unsigned-signed\.apk$/\1/')
+              cp "$apk" "release-artifacts/LibreCuts-${RELEASE_TAG}-${arch}.apk"
+            done
+          else
+            for apk in app/build/outputs/apk/debug/app-*-debug.apk; do
+              [ -f "$apk" ] || continue
+              name=$(basename "$apk")
+              arch=$(printf '%s' "$name" | sed -E 's/^app-(.+)-debug\.apk$/\1/')
+              cp "$apk" "release-artifacts/LibreCuts-${RELEASE_TAG}-${arch}-debug.apk"
+            done
+          fi
+
+          (cd release-artifacts && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-artifacts/
-      - uses: softprops/action-gh-release@v3
-        if: github.ref_type == 'tag'
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
         with:
-          files: release-artifacts/*.apk
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: LibreCuts ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.apk
+            release-artifacts/SHA256SUMS.txt
