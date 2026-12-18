@@ -38,6 +38,11 @@ class GeminiAiClient(
             return@withContext Result.failure(IllegalStateException("Gemini API key is not configured."))
         }
         val model = resolvedModel()
+        if (model.contains("transcribe", ignoreCase = true)) {
+            // Transcribe models require audio for generateContent; verify via GET /models/{model}
+            val url = "${resolvedBaseUrl()}/models/$model?key=$apiKey"
+            return@withContext executeGet(url).map { "Connected to $model" }
+        }
         val url = "${resolvedBaseUrl()}/models/$model:generateContent?key=$apiKey"
         val payload = JsonObject().apply {
             add("contents", JsonArray().apply {
@@ -49,6 +54,24 @@ class GeminiAiClient(
             })
         }
         executePost(url, payload.toString()).map { "Connected to $model" }
+    }
+
+    suspend fun listModels(audioTranscribePreferred: Boolean = false): Result<List<String>> = withContext(Dispatchers.IO) {
+        val apiKey = resolvedApiKey()
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Enter your Gemini API key first."))
+        }
+        val url = "${resolvedBaseUrl()}/models?key=$apiKey&pageSize=100"
+        executeGet(url).map { body ->
+            val all = GeminiResponseParser.parseGeminiModelsList(body)
+            if (audioTranscribePreferred) {
+                val transcribeFirst = all.filter { it.contains("transcribe", ignoreCase = true) }
+                val others = all.filterNot { it.contains("transcribe", ignoreCase = true) }
+                transcribeFirst + others
+            } else {
+                all
+            }
+        }
     }
 
     override suspend fun analyzeAudioChunk(
@@ -125,8 +148,11 @@ class GeminiAiClient(
     }
 
     /**
-     * Ultra-fast phrase-level caption generator (~7x fewer output tokens than word-level JSON
-     * and thinkingBudget=0 on Gemini 2.5 Flash so captions return in a few seconds).
+     * Generates synced captions for [chunk].
+     * - When the active model is `gemini-transcribe-1` (or contains "transcribe"), calls Google's
+     *   native word-level transcription config (`audioTranscriptionConfig.wordTimestamp = true`).
+     * - Otherwise uses speech-island-anchored JSON captions with `localSpeechIslands` so downstream
+     *   10ms acoustic alignment snaps every word tightly to vocal energy.
      */
     override suspend fun generateCaptionsForChunk(
         chunk: PreparedAudioChunk
@@ -136,14 +162,28 @@ class GeminiAiClient(
             return@withContext Result.failure(IllegalStateException("Gemini API key is required."))
         }
 
+        val model = resolvedModel()
+        if (model.contains("transcribe", ignoreCase = true)) {
+            val nativeResult = transcribeWithGeminiTranscribe1(chunk, model, apiKey)
+            if (nativeResult.isSuccess) return@withContext nativeResult
+        }
+
         val audioBytes = chunk.file.readBytes()
         val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
         val chunkDurMs = (chunk.endOffsetMs - chunk.startOffsetMs).coerceAtLeast(1L)
 
+        val anchorHint = if (chunk.localSpeechIslands.isNotEmpty()) {
+            val windows = chunk.localSpeechIslands.joinToString(", ") { "[${it.startMs}-${it.endMs}ms]" }
+            "Acoustic DSP detected speech inside these exact local windows: $windows. Anchor start_ms and end_ms tightly inside those windows."
+        } else {
+            "Skip pure silence."
+        }
+
         val instruction = """
-            Transcribe the speech in this audio into short, punchy video subtitle chunks (4 to 7 words each).
+            Transcribe the speech in this audio into short, punchy video subtitle chunks (4 to 6 words each).
             Return timestamps `start_ms` and `end_ms` in local milliseconds (0..$chunkDurMs).
-            Skip pure silence. Keep punctuation natural and clean.
+            $anchorHint
+            Keep punctuation natural and clean.
         """.trimIndent()
 
         val schema = JsonObject().apply {
@@ -183,17 +223,61 @@ class GeminiAiClient(
                 addProperty("temperature", 0.1)
                 addProperty("responseMimeType", "application/json")
                 add("responseSchema", schema)
-                if (resolvedModel().contains("2.5-flash", ignoreCase = true)) {
+                if (model.contains("2.5-flash", ignoreCase = true)) {
                     add("thinkingConfig", JsonObject().apply { addProperty("thinkingBudget", 0) })
                 }
             })
         }
 
-        val model = resolvedModel()
         val url = "${resolvedBaseUrl()}/models/$model:generateContent?key=$apiKey"
         executePost(url, payload.toString()).fold(
             onSuccess = { body ->
                 GeminiResponseParser.parseFastCaptionResponse(body, chunk.startOffsetMs, chunkDurMs)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    /**
+     * Dedicated `gemini-transcribe-1` request returning native word-level timestamps
+     * (`audioTranscriptionMetadata.wordInfo[]`) via a standard Gemini API key.
+     */
+    suspend fun transcribeWithGeminiTranscribe1(
+        chunk: PreparedAudioChunk,
+        transcribeModel: String = "gemini-transcribe-1",
+        apiKeyOverride: String? = null
+    ): Result<List<com.tharunbirla.librecuts.models.SubtitleCue>> = withContext(Dispatchers.IO) {
+        val apiKey = apiKeyOverride?.takeIf { it.isNotBlank() } ?: resolvedApiKey()
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Gemini API key is required."))
+        }
+        val audioBytes = chunk.file.readBytes()
+        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+
+        val payload = JsonObject().apply {
+            add("contents", JsonArray().apply {
+                add(JsonObject().apply {
+                    add("parts", JsonArray().apply {
+                        add(JsonObject().apply {
+                            add("inlineData", JsonObject().apply {
+                                addProperty("mimeType", "audio/mp3")
+                                addProperty("data", base64Audio)
+                            })
+                        })
+                    })
+                })
+            })
+            add("generationConfig", JsonObject().apply {
+                add("audioTranscriptionConfig", JsonObject().apply {
+                    addProperty("wordTimestamp", true)
+                })
+            })
+        }
+
+        val url = "${resolvedBaseUrl()}/models/$transcribeModel:generateContent?key=$apiKey"
+        executePost(url, payload.toString()).fold(
+            onSuccess = { body ->
+                GeminiResponseParser.parseGeminiTranscribe1Response(body, chunk.startOffsetMs)
             },
             onFailure = { Result.failure(it) }
         )
@@ -269,6 +353,26 @@ class GeminiAiClient(
             sb.append("[${token.id}|${token.sourceStartMs}-${token.sourceEndMs}ms|$status$tag] ${token.text} ")
         }
         return sb.toString().trim()
+    }
+
+    private fun executeGet(url: String): Result<String> {
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val safeMsg = extractApiErrorMessage(body) ?: "HTTP ${response.code}: ${response.message}"
+                    Result.failure(IllegalStateException("Gemini API error: $safeMsg"))
+                } else {
+                    Result.success(body)
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Network error calling Gemini API: ${e.message}", e))
+        }
     }
 
     private fun executePost(url: String, jsonBody: String): Result<String> {

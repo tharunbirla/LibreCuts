@@ -129,7 +129,14 @@ class TimelineTimeMapper(
             val text = group.joinToString(" ") { it.text }
             val start = group.first().startMs
             val end = group.last().endMs.coerceAtLeast(start + 200L)
-            cues.add(SubtitleCue(start, end, text))
+            val wordTimings = group.map { w ->
+                com.tharunbirla.librecuts.models.SubtitleWord(
+                    text = w.text,
+                    startTimeMs = w.startMs,
+                    endTimeMs = w.endMs.coerceAtLeast(w.startMs + 60L)
+                )
+            }
+            cues.add(SubtitleCue(start, end, text, wordTimings))
             group.clear()
             charLen = 0
         }

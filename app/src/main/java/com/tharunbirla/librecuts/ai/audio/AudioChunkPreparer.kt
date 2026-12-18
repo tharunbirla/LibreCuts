@@ -42,7 +42,9 @@ object AudioChunkPreparer {
         sourceUri: Uri,
         knownDurationMs: Long,
         thresholdDb: Float = -35f,
-        minSilenceMs: Long = 400L
+        minSilenceMs: Long = 400L,
+        targetChunkMs: Long = TARGET_CHUNK_MS,
+        maxChunkMs: Long = MAX_CHUNK_MS
     ): Result<SinglePassAudioBundle> = withContext(Dispatchers.IO) {
         val workDir = File(context.cacheDir, "ai_audio_sp_${System.currentTimeMillis()}").apply { mkdirs() }
         val pcmFile = File(workDir, "dsp.raw")
@@ -79,7 +81,9 @@ object AudioChunkPreparer {
 
             val splitRanges = computeSilenceAlignedChunkRanges(
                 totalDurationMs = totalDurMs,
-                silenceIntervals = analysis.silenceIntervals
+                silenceIntervals = analysis.silenceIntervals,
+                targetChunkMs = targetChunkMs,
+                maxChunkMs = maxChunkMs
             )
 
             // Fast path: single chunk (<= 105s) reuses full.mp3 directly with ZERO extra FFmpeg calls!
@@ -94,13 +98,13 @@ object AudioChunkPreparer {
                 return@withContext Result.success(SinglePassAudioBundle(analysis, listOf(singleChunk)))
             }
 
-            // Multi-chunk path: instant stream-copy (`-c:a copy`) slicing on the tiny MP3 file
+            // Multi-chunk path: sample-accurate slicing (avoids MP3 frame-snap offset drift)
             val chunks = mutableListOf<PreparedAudioChunk>()
             for ((idx, range) in splitRanges.withIndex()) {
                 val chunkFile = File(workDir, "chunk_$idx.mp3")
                 val startSec = String.format(Locale.US, "%.3f", range.startMs / 1000.0)
                 val durSec = String.format(Locale.US, "%.3f", range.durationMs / 1000.0)
-                val sliceCmd = "-y -ss $startSec -t $durSec -i \"${fullMp3.absolutePath}\" -c:a copy \"${chunkFile.absolutePath}\""
+                val sliceCmd = "-y -i \"${fullMp3.absolutePath}\" -ss $startSec -t $durSec -ac 1 -ar 16000 -c:a libmp3lame -b:a 32k \"${chunkFile.absolutePath}\""
                 val sliceSession = FFmpegKit.execute(sliceCmd)
                 if (!ReturnCode.isSuccess(sliceSession.returnCode) || !chunkFile.exists() || chunkFile.length() == 0L) {
                     workDir.deleteRecursively()

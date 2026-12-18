@@ -423,6 +423,7 @@ class VideoEditingViewModel : ViewModel() {
         fontFilePath: String?,
         inputLabel: String = "[0:v]",
         imageInputIndices: List<Pair<Int, EditOperation.AddImageOverlay>> = emptyList(),
+        captionInputIndices: List<Pair<Int, EditOperation.AddSubtitles>> = emptyList(),
         density: Float = 1.0f,
         sourceVideoHeight: Int = 1080
     ): Pair<List<String>, String> {
@@ -559,61 +560,74 @@ class VideoEditingViewModel : ViewModel() {
                     }
                 }
                 is EditOperation.AddSubtitles -> {
-                    val effectiveDensity = if (density > 0.5f) density else 2.75f
-                    val refHeight = if (sourceVideoHeight > 0) sourceVideoHeight.toFloat() else 1080f
-                    val scaledFontSize = (op.fontSize * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(16)
-                    val boxBorderW = (8f * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(4)
-                    val marginY = (24f * effectiveDensity * (refHeight / 1080f)).toInt()
-                    val lineSpacing = (scaledFontSize * 1.25f).toInt()
-                    
-                    for (cue in op.cues) {
-                        val lines = getWrappedSubtitleLines(cue.text, op.fontSize, effectiveDensity)
-                        val totalBlockHeight = lines.size * lineSpacing
-                        val enablePart = buildEnableExpr(cue.startTimeMs, cue.endTimeMs)
-                        
-                        val fontToUse = op.fontPath ?: fontFilePath
-                        val fontPart = if (!fontToUse.isNullOrBlank()) {
-                            val escapedFont = fontToUse
-                                .replace("\\", "\\\\")
-                                .replace("'", "\\'")
-                                .replace(":", "\\:")
-                            "fontfile='$escapedFont':"
-                        } else {
-                            ""
-                        }
+                    val captionInputIndex = captionInputIndices.find { it.second.id == op.id }?.first
+                    if (captionInputIndex != null) {
+                        val capRgbaLabel = "[cap_rgba_$stageIndex]"
+                        val capScaledLabel = "[cap_scaled_$stageIndex]"
+                        val capRefLabel = "[cap_ref_$stageIndex]"
+                        val nextLabel = "[v$stageIndex]"
+                        stages.add("[$captionInputIndex:v]format=rgba$capRgbaLabel")
+                        stages.add("${capRgbaLabel}${currentLabel}scale2ref=w=iw:h=ih${capScaledLabel}${capRefLabel}")
+                        stages.add("${capRefLabel}${capScaledLabel}overlay=0:0:eof_action=pass$nextLabel")
+                        currentLabel = nextLabel
+                        stageIndex++
+                    } else {
+                        val effectiveDensity = if (density > 0.5f) density else 2.75f
+                        val refHeight = if (sourceVideoHeight > 0) sourceVideoHeight.toFloat() else 1080f
+                        val scaledFontSize = (op.fontSize * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(16)
+                        val boxBorderW = (8f * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(4)
+                        val marginY = (24f * effectiveDensity * (refHeight / 1080f)).toInt()
+                        val lineSpacing = (scaledFontSize * 1.25f).toInt()
 
-                        for ((lineIdx, lineText) in lines.withIndex()) {
-                            val escapedLine = lineText
-                                .replace("\\", "\\\\")
-                                .replace("'", "\\\\'")
-                                .replace(":", "\\:")
+                        for (cue in op.cues) {
+                            val lines = getWrappedSubtitleLines(cue.text, op.fontSize, effectiveDensity)
+                            val totalBlockHeight = lines.size * lineSpacing
+                            val enablePart = buildEnableExpr(cue.startTimeMs, cue.endTimeMs)
 
-                            val lineOffset = lineIdx * lineSpacing
-
-                            val posPart = if (op.hasCustomPosition()) {
-                                val startY = "(h*${op.relativeY})-${totalBlockHeight / 2}"
-                                "x='(w*${op.relativeX})-(tw/2)':y='$startY+$lineOffset'"
+                            val fontToUse = op.fontPath ?: fontFilePath
+                            val fontPart = if (!fontToUse.isNullOrBlank()) {
+                                val escapedFont = fontToUse
+                                    .replace("\\", "\\\\")
+                                    .replace("'", "\\'")
+                                    .replace(":", "\\:")
+                                "fontfile='$escapedFont':"
                             } else {
-                                when (op.position) {
-                                    TextPosition.TOP_LEFT -> "x=24:y=24+$lineOffset"
-                                    TextPosition.TOP_CENTER, TextPosition.CENTER_TOP -> "x=(w-tw)/2:y=24+$lineOffset"
-                                    TextPosition.TOP_RIGHT -> "x=w-tw-24:y=24+$lineOffset"
-                                    TextPosition.CENTER_LEFT -> "x=24:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.CENTER -> "x=(w-tw)/2:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.CENTER_RIGHT -> "x=w-tw-24:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.BOTTOM_LEFT -> "x=24:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                    TextPosition.BOTTOM_CENTER, TextPosition.CENTER_BOTTOM -> "x=(w-tw)/2:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                    TextPosition.BOTTOM_RIGHT -> "x=w-tw-24:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                }
+                                ""
                             }
 
-                            val boxPart = ":box=1:boxcolor='0x00000080':boxborderw=$boxBorderW"
-                            val filterExpr = "drawtext=${fontPart}text='$escapedLine':fontcolor='white':fontsize=${scaledFontSize}:${posPart}${boxPart}$enablePart"
-                            
-                            val nextLabel = "[v$stageIndex]"
-                            stages.add("$currentLabel$filterExpr$nextLabel")
-                            currentLabel = nextLabel
-                            stageIndex++
+                            for ((lineIdx, lineText) in lines.withIndex()) {
+                                val escapedLine = lineText
+                                    .replace("\\", "\\\\")
+                                    .replace("'", "\\\\'")
+                                    .replace(":", "\\:")
+
+                                val lineOffset = lineIdx * lineSpacing
+
+                                val posPart = if (op.hasCustomPosition()) {
+                                    val startY = "(h*${op.relativeY})-${totalBlockHeight / 2}"
+                                    "x='(w*${op.relativeX})-(tw/2)':y='$startY+$lineOffset'"
+                                } else {
+                                    when (op.position) {
+                                        TextPosition.TOP_LEFT -> "x=24:y=24+$lineOffset"
+                                        TextPosition.TOP_CENTER, TextPosition.CENTER_TOP -> "x=(w-tw)/2:y=24+$lineOffset"
+                                        TextPosition.TOP_RIGHT -> "x=w-tw-24:y=24+$lineOffset"
+                                        TextPosition.CENTER_LEFT -> "x=24:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.CENTER -> "x=(w-tw)/2:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.CENTER_RIGHT -> "x=w-tw-24:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.BOTTOM_LEFT -> "x=24:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                        TextPosition.BOTTOM_CENTER, TextPosition.CENTER_BOTTOM -> "x=(w-tw)/2:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                        TextPosition.BOTTOM_RIGHT -> "x=w-tw-24:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                    }
+                                }
+
+                                val boxPart = ":box=1:boxcolor='0x00000080':boxborderw=$boxBorderW"
+                                val filterExpr = "drawtext=${fontPart}text='$escapedLine':fontcolor='white':fontsize=${scaledFontSize}:${posPart}${boxPart}$enablePart"
+
+                                val nextLabel = "[v$stageIndex]"
+                                stages.add("$currentLabel$filterExpr$nextLabel")
+                                currentLabel = nextLabel
+                                stageIndex++
+                            }
                         }
                     }
                 }
@@ -780,6 +794,7 @@ class VideoEditingViewModel : ViewModel() {
                 fontFilePath = fontFilePath,
                 context = context,
                 density = density,
+                sourceVideoWidth = sourceVideoWidth,
                 sourceVideoHeight = sourceVideoHeight,
                 hasAudio = hasAudio,
                 trimOp = trimOp,
@@ -904,6 +919,33 @@ class VideoEditingViewModel : ViewModel() {
                 cmd.append(" -loop 1 -i \"$bgPath\"")
                 bgImageIndex = inputIndex
                 inputIndex++
+            }
+        }
+
+        // 5b. CapCut-style WYSIWYG Caption PNG Concat Inputs
+        val captionInputIndices = mutableListOf<Pair<Int, EditOperation.AddSubtitles>>()
+        if (context != null) {
+            val subtitleOps = operations.filterIsInstance<EditOperation.AddSubtitles>()
+            for (subOp in subtitleOps) {
+                if (subOp.cues.isEmpty()) continue
+                val maxCueEndMs = subOp.cues.maxOfOrNull { it.endTimeMs } ?: 0L
+                val rendered = try {
+                    com.tharunbirla.librecuts.captions.CaptionTemplateRenderer.renderExportConcatSequence(
+                        cacheDir = context.cacheDir,
+                        subOp = subOp,
+                        videoWidth = sourceVideoWidth,
+                        videoHeight = sourceVideoHeight,
+                        totalDurationMs = maxCueEndMs
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "WYSIWYG caption render failed, falling back to drawtext: ${e.message}")
+                    null
+                }
+                if (rendered != null) {
+                    cmd.append(" -f concat -safe 0 -i \"${rendered.concatFile.absolutePath}\"")
+                    captionInputIndices.add(Pair(inputIndex, subOp))
+                    inputIndex++
+                }
             }
         }
 
@@ -1270,6 +1312,7 @@ class VideoEditingViewModel : ViewModel() {
                 fontFilePath = fontFilePath,
                 inputLabel = currentVideoLabel,
                 imageInputIndices = imageInputIndices,
+                captionInputIndices = captionInputIndices,
                 density = density,
                 sourceVideoHeight = sourceVideoHeight
             )
@@ -1491,6 +1534,7 @@ class VideoEditingViewModel : ViewModel() {
             fontFilePath = fontFilePath,
             inputLabel = currentInputVideoLabel,
             imageInputIndices = imageInputIndices,
+            captionInputIndices = captionInputIndices,
             density = density,
             sourceVideoHeight = sourceVideoHeight
         )
@@ -1722,6 +1766,7 @@ class VideoEditingViewModel : ViewModel() {
         fontFilePath: String?,
         context: Context?,
         density: Float,
+        sourceVideoWidth: Int,
         sourceVideoHeight: Int,
         hasAudio: Boolean,
         trimOp: EditOperation.Trim?,
@@ -1778,6 +1823,32 @@ class VideoEditingViewModel : ViewModel() {
             inputIndex++
         }
 
+        // WYSIWYG Caption PNG Concat Inputs
+        val captionInputIndices = mutableListOf<Pair<Int, EditOperation.AddSubtitles>>()
+        if (context != null) {
+            for (subOp in videoOps.filterIsInstance<EditOperation.AddSubtitles>()) {
+                if (subOp.cues.isEmpty()) continue
+                val maxCueEndMs = subOp.cues.maxOfOrNull { it.endTimeMs } ?: 0L
+                val rendered = try {
+                    com.tharunbirla.librecuts.captions.CaptionTemplateRenderer.renderExportConcatSequence(
+                        cacheDir = context.cacheDir,
+                        subOp = subOp,
+                        videoWidth = sourceVideoWidth,
+                        videoHeight = sourceVideoHeight,
+                        totalDurationMs = maxCueEndMs
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "WYSIWYG caption render failed in jump-cut export: ${e.message}")
+                    null
+                }
+                if (rendered != null) {
+                    cmd.append(" -f concat -safe 0 -i \"${rendered.concatFile.absolutePath}\"")
+                    captionInputIndices.add(Pair(inputIndex, subOp))
+                    inputIndex++
+                }
+            }
+        }
+
         // Collect all kept source-time intervals in sequence order
         val segments = mutableListOf<Pair<Double, Double>>()
         if (trimOp != null) {
@@ -1812,6 +1883,7 @@ class VideoEditingViewModel : ViewModel() {
             fontFilePath = fontFilePath,
             inputLabel = "[jumpv]",
             imageInputIndices = imageInputIndices,
+            captionInputIndices = captionInputIndices,
             density = density,
             sourceVideoHeight = sourceVideoHeight
         )

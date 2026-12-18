@@ -364,9 +364,21 @@ sealed class EditOperation : Serializable {
         val relativeX: Float? = null,
         val relativeY: Float? = null,
         val fontPath: String? = null,
+        val captionStyle: CaptionStyleConfig? = null,
         val id: String = System.nanoTime().toString()
     ) : EditOperation() {
         fun hasCustomPosition(): Boolean = relativeX != null && relativeY != null
+
+        fun resolvedCaptionStyle(): CaptionStyleConfig =
+            captionStyle ?: CaptionStyleConfig(
+                textColor = color.ifBlank { "#FFFFFF" },
+                backgroundColor = if (backgroundColor.equals("none", ignoreCase = true) || backgroundColor.isBlank()) {
+                    "#000000"
+                } else {
+                    backgroundColor
+                },
+                backgroundOpacity = if (backgroundColor.equals("none", ignoreCase = true)) 0.55f else 0.7f
+            )
     }
 
     /**
@@ -434,7 +446,12 @@ sealed class EditOperation : Serializable {
 data class SubtitleCue(
     val startTimeMs: Long,
     val endTimeMs: Long,
-    val text: String
+    val text: String,
+    val words: List<SubtitleWord>? = null,
+    val relativeX: Float? = null,
+    val relativeY: Float? = null,
+    val fontSizeOverride: Int? = null,
+    val styleOverride: CaptionStyleConfig? = null
 ) : java.io.Serializable
 
 

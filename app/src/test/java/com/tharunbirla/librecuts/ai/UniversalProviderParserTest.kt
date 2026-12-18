@@ -1,10 +1,12 @@
 package com.tharunbirla.librecuts.ai
 
 import com.tharunbirla.librecuts.ai.provider.AiToolAction
+import com.tharunbirla.librecuts.ai.provider.GeminiResponseParser
 import com.tharunbirla.librecuts.ai.provider.UniversalProviderParsers
 import com.tharunbirla.librecuts.models.TranscriptIssueTag
 import com.tharunbirla.librecuts.models.TranscriptTokenKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,7 +90,66 @@ class UniversalProviderParserTest {
 
         val cues = UniversalProviderParsers.parseWhisperCaptionCues(body, chunkOffsetMs = 10_000L).getOrThrow()
         assertEquals(1, cues.size)
-        assertEquals("welcome back", cues[0].text)
-        assertEquals(10_600L, cues[0].startTimeMs)
+        assertEquals("Um welcome back", cues[0].text)
+        assertEquals(10_200L, cues[0].startTimeMs)
+        assertNotNull(cues[0].words)
+        assertEquals(3, cues[0].words!!.size)
+        assertEquals(10_600L, cues[0].words!![1].startTimeMs)
+        assertEquals(11_200L, cues[0].words!![2].startTimeMs)
+    }
+
+    @Test
+    fun parsesGeminiTranscribe1WordInfoMetadata() {
+        val body = """
+            {
+              "candidates": [{
+                "content": { "parts": [{ "text": "Hello world now." }] },
+                "audioTranscriptionMetadata": {
+                  "wordInfo": [
+                    { "word": "Hello", "startOffset": "0.100s", "endOffset": "0.450s" },
+                    { "word": "world", "startOffset": "0.500s", "endOffset": "0.900s" },
+                    { "word": "now.", "startOffset": "0.950s", "endOffset": "1.300s" }
+                  ]
+                }
+              }]
+            }
+        """.trimIndent()
+
+        val cues = GeminiResponseParser.parseGeminiTranscribe1Response(body, chunkOffsetMs = 5_000L).getOrThrow()
+        assertEquals(1, cues.size)
+        assertEquals("Hello world now.", cues[0].text)
+        assertEquals(5_100L, cues[0].startTimeMs)
+        assertEquals(6_300L, cues[0].endTimeMs)
+        assertEquals(3, cues[0].words!!.size)
+        assertEquals(5_500L, cues[0].words!![1].startTimeMs)
+    }
+
+    @Test
+    fun parsesLiveModelsListForGeminiAndGroq() {
+        val geminiBody = """
+            {
+              "models": [
+                { "name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-transcribe-1", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"] }
+              ]
+            }
+        """.trimIndent()
+        val geminiModels = GeminiResponseParser.parseGeminiModelsList(geminiBody)
+        assertTrue("gemini-3.5-flash" in geminiModels)
+        assertTrue("gemini-transcribe-1" in geminiModels)
+        assertTrue("embedding-001" !in geminiModels)
+
+        val groqBody = """
+            {
+              "data": [
+                { "id": "llama-3.3-70b-versatile" },
+                { "id": "whisper-large-v3-turbo" },
+                { "id": "whisper-large-v3" }
+              ]
+            }
+        """.trimIndent()
+        val whisperOnly = UniversalProviderParsers.parseOpenAiModelsList(groqBody, whisperOnly = true)
+        assertEquals(listOf("whisper-large-v3", "whisper-large-v3-turbo"), whisperOnly)
     }
 }

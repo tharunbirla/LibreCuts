@@ -159,6 +159,132 @@ object GeminiResponseParser {
     }
 
     /**
+     * Parses native `gemini-transcribe-1` word-level timing metadata (`audioTranscriptionMetadata.wordInfo[]`)
+     * into CapCut-ready SubtitleCues with exact per-word SubtitleWord offsets.
+     */
+    fun parseGeminiTranscribe1Response(
+        responseBody: String,
+        chunkOffsetMs: Long
+    ): Result<List<com.tharunbirla.librecuts.models.SubtitleCue>> {
+        return try {
+            val root = JsonParser.parseString(responseBody).asJsonObject
+            val candidates = root.getAsJsonArray("candidates")
+            val words = mutableListOf<com.tharunbirla.librecuts.models.SubtitleWord>()
+
+            // Format A: candidates[0].audioTranscriptionMetadata.wordInfo[]
+            val firstCand = candidates?.takeIf { it.size() > 0 }?.get(0)?.asJsonObject
+            val metaObj = firstCand?.getAsJsonObject("audioTranscriptionMetadata")
+                ?: root.getAsJsonObject("audioTranscriptionMetadata")
+            val wordInfoArr = metaObj?.getAsJsonArray("wordInfo")
+                ?: metaObj?.getAsJsonArray("words")
+                ?: root.getAsJsonArray("words")
+
+            if (wordInfoArr != null && wordInfoArr.size() > 0) {
+                for (el in wordInfoArr) {
+                    if (!el.isJsonObject) continue
+                    val obj = el.asJsonObject
+                    val wordText = (obj.get("word") ?: obj.get("text"))?.asString?.trim().orEmpty()
+                    if (wordText.isEmpty()) continue
+                    val startLocal = parseOffsetToMs(obj.get("startOffset") ?: obj.get("start_offset") ?: obj.get("start"))
+                        ?: continue
+                    val endLocal = parseOffsetToMs(obj.get("endOffset") ?: obj.get("end_offset") ?: obj.get("end"))
+                        ?: (startLocal + 180L)
+                    val s = chunkOffsetMs + startLocal.coerceAtLeast(0L)
+                    val e = (chunkOffsetMs + endLocal).coerceAtLeast(s + 40L)
+                    words.add(com.tharunbirla.librecuts.models.SubtitleWord(wordText, s, e))
+                }
+            }
+
+            if (words.isNotEmpty()) {
+                return Result.success(UniversalProviderParsers.groupWordsIntoCaptionCues(words))
+            }
+
+            // Format B: some transcribe responses place JSON inside candidate text
+            val textPayload = extractFirstCandidateText(root).orEmpty().trim()
+            if (textPayload.startsWith("{") || textPayload.startsWith("[") || textPayload.startsWith("```")) {
+                val cleaned = stripMarkdownCodeFences(textPayload)
+                if (cleaned.startsWith("{")) {
+                    val parsedObj = JsonParser.parseString(cleaned).asJsonObject
+                    val innerWords = parsedObj.getAsJsonArray("words") ?: parsedObj.getAsJsonArray("wordInfo")
+                    if (innerWords != null && innerWords.size() > 0) {
+                        for (el in innerWords) {
+                            if (!el.isJsonObject) continue
+                            val obj = el.asJsonObject
+                            val wordText = (obj.get("word") ?: obj.get("text"))?.asString?.trim().orEmpty()
+                            if (wordText.isEmpty()) continue
+                            val startLocal = parseOffsetToMs(obj.get("start_ms") ?: obj.get("startOffset") ?: obj.get("start"))
+                                ?: continue
+                            val endLocal = parseOffsetToMs(obj.get("end_ms") ?: obj.get("endOffset") ?: obj.get("end"))
+                                ?: (startLocal + 180L)
+                            val s = chunkOffsetMs + startLocal.coerceAtLeast(0L)
+                            val e = (chunkOffsetMs + endLocal).coerceAtLeast(s + 40L)
+                            words.add(com.tharunbirla.librecuts.models.SubtitleWord(wordText, s, e))
+                        }
+                        if (words.isNotEmpty()) {
+                            return Result.success(UniversalProviderParsers.groupWordsIntoCaptionCues(words))
+                        }
+                    }
+                }
+            }
+
+            Result.failure(IllegalStateException("Gemini Transcribe did not return word-level timestamps"))
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Failed to parse Gemini Transcribe response: ${e.message}", e))
+        }
+    }
+
+    /**
+     * Parses Google duration strings ("0.450s", "450ms", "1.2s") or numeric seconds/ms into milliseconds.
+     */
+    internal fun parseOffsetToMs(element: com.google.gson.JsonElement?): Long? {
+        if (element == null || element.isJsonNull) return null
+        if (element.isJsonPrimitive) {
+            val prim = element.asJsonPrimitive
+            if (prim.isNumber) {
+                val v = prim.asDouble
+                // Values <= 36000 are seconds unless clearly ms; standard Google durations use strings
+                return if (v < 10_000.0 && v % 1.0 != 0.0) (v * 1000.0).toLong() else v.toLong()
+            }
+            if (prim.isString) {
+                val raw = prim.asString.trim().lowercase()
+                return when {
+                    raw.endsWith("ms") -> raw.removeSuffix("ms").trim().toDoubleOrNull()?.toLong()
+                    raw.endsWith("s") -> raw.removeSuffix("s").trim().toDoubleOrNull()?.let { (it * 1000.0).toLong() }
+                    else -> raw.toDoubleOrNull()?.let { (it * 1000.0).toLong() }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Parses `GET /v1beta/models` into clean selectable model IDs (stripping the `models/` prefix).
+     */
+    fun parseGeminiModelsList(responseBody: String): List<String> {
+        return try {
+            val root = JsonParser.parseString(responseBody).asJsonObject
+            val arr = root.getAsJsonArray("models") ?: return emptyList()
+            val models = mutableListOf<String>()
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val name = obj.get("name")?.asString?.removePrefix("models/")?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                val methods = obj.getAsJsonArray("supportedGenerationMethods")
+                val supportsGenerate = methods == null || methods.any {
+                    it.isJsonPrimitive && it.asString.contains("generate", ignoreCase = true)
+                }
+                if (supportsGenerate && (name.contains("gemini", ignoreCase = true) || name.contains("transcribe", ignoreCase = true))) {
+                    models.add(name)
+                }
+            }
+            models.distinct().sortedDescending()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
      * Parses Gemini's tool-calling / functionCall response for natural-language prompt edits.
      */
     fun parsePromptEditResponse(responseBody: String): Result<AiEditProposal> {

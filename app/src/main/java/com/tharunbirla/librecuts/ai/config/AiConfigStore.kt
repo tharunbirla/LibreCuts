@@ -234,8 +234,8 @@ class AiConfigStore(context: Context) {
         private const val KEY_MICRO_CROSSFADE = "micro_crossfade_enabled"
         private const val KEY_CLOUD_DISCLOSURE = "cloud_disclosure_accepted"
 
-        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-        const val PRO_GEMINI_MODEL = "gemini-2.5-pro"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+        const val PRO_GEMINI_MODEL = "gemini-3.5-flash"
 
         const val PROVIDER_CLEANVOICE = "cleanvoice"
         const val PROVIDER_CUSTOM_GPU = "custom_gpu"

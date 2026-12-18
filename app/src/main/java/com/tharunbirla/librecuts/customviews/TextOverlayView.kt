@@ -34,17 +34,35 @@ class TextOverlayView @JvmOverloads constructor(
     }
 
     private var isDraggingSubtitle = false
+    private var isPinchingSubtitle = false
+    private var hasMovedSubtitle = false
     private var dragStartX = 0f
     private var dragStartY = 0f
     private var initialRelativeX = 0.5f
     private var initialRelativeY = 0.8f
+    private var currentDragRelX = 0.5f
+    private var currentDragRelY = 0.8f
+    private var initialFontSize = 22
+    private var currentPinchFontSize = 22
+    private var pinchScaleAccum = 1f
+    private var activeRenderedCueIndex: Int? = null
+    private var hasVisibleCaptionBounds = false
+    private var showSnapCenterX = false
+    private var showSnapCenterY = false
+    private var lastCaptionTapTimeMs = 0L
 
     private val subtitleBounds = android.graphics.RectF()
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#007AFF") // Active accent color
+        color = Color.parseColor("#FF2A6D") // LibreCuts Electric Pink
         style = Paint.Style.STROKE
         strokeWidth = 3f
-        pathEffect = DashPathEffect(floatArrayOf(10f, 10f), 0f)
+        pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+    }
+    private val snapGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CC00E5FF") // CapCut-style cyan center snap guide
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+        pathEffect = DashPathEffect(floatArrayOf(14f, 8f), 0f)
     }
 
     var isSubtitlesEditingActive: Boolean = false
@@ -52,13 +70,64 @@ class TextOverlayView @JvmOverloads constructor(
             field = value
             invalidate()
         }
+    var isCaptionSelectedOnTimeline: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var allowDirectCaptionInteraction: Boolean = true
     var subtitleOperation: EditOperation.AddSubtitles? = null
         set(value) {
             field = value
             this.subtitleCues = value?.cues ?: emptyList()
+            rebuildCaptionWindows()
             invalidate()
         }
     var onSubtitlePositionChanged: ((relativeX: Float, relativeY: Float) -> Unit)? = null
+    var onSubtitleTransformPreview: ((cueIndex: Int?, relativeX: Float, relativeY: Float, fontSize: Int) -> Unit)? = null
+    var onSubtitleTransformCommitted: ((cueIndex: Int?, relativeX: Float, relativeY: Float, fontSize: Int) -> Unit)? = null
+    var onSubtitleTapped: ((cueIndex: Int?) -> Unit)? = null
+    var onSubtitleDoubleTapped: ((cueIndex: Int?) -> Unit)? = null
+
+    private val scaleGestureDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                val subOp = subtitleOperation ?: return false
+                if (!hasVisibleCaptionBounds) return false
+                isPinchingSubtitle = true
+                hasMovedSubtitle = true
+                val cueIdx = activeRenderedCueIndex
+                val cueOverrideSize = if (cueIdx != null && cueIdx in subOp.cues.indices) {
+                    subOp.cues[cueIdx].fontSizeOverride
+                } else null
+                initialFontSize = cueOverrideSize ?: subOp.fontSize
+                currentPinchFontSize = initialFontSize
+                pinchScaleAccum = 1f
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (!isPinchingSubtitle) return false
+                pinchScaleAccum *= detector.scaleFactor
+                val nextSize = (initialFontSize * pinchScaleAccum).toInt().coerceIn(10, 80)
+                if (nextSize != currentPinchFontSize) {
+                    currentPinchFontSize = nextSize
+                    onSubtitleTransformPreview?.invoke(
+                        activeRenderedCueIndex,
+                        currentDragRelX,
+                        currentDragRelY,
+                        currentPinchFontSize
+                    )
+                }
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                isPinchingSubtitle = false
+            }
+        }
+    )
 
     private var overlayOperations: List<EditOperation> = emptyList()
     private val bitmapCache = mutableMapOf<String, Bitmap>()
@@ -105,6 +174,16 @@ class TextOverlayView @JvmOverloads constructor(
         }
 
     private var subtitleCues: List<com.tharunbirla.librecuts.models.SubtitleCue> = emptyList()
+    private var cachedCaptionWindows: List<com.tharunbirla.librecuts.captions.CaptionDisplayWindow> = emptyList()
+
+    private fun rebuildCaptionWindows() {
+        val style = subtitleOperation?.resolvedCaptionStyle()
+            ?: com.tharunbirla.librecuts.models.CaptionStyleConfig()
+        cachedCaptionWindows = com.tharunbirla.librecuts.captions.CaptionWordTimingEngine.buildDisplayWindows(
+            cues = subtitleCues,
+            displayMode = style.displayMode
+        )
+    }
 
     fun setTextOperations(operations: List<EditOperation.AddText>) {
         this.overlayOperations = operations
@@ -118,6 +197,7 @@ class TextOverlayView @JvmOverloads constructor(
 
     fun setSubtitleCues(cues: List<com.tharunbirla.librecuts.models.SubtitleCue>) {
         this.subtitleCues = cues
+        rebuildCaptionWindows()
         invalidate()
     }
 
@@ -351,216 +431,181 @@ class TextOverlayView @JvmOverloads constructor(
             }
         }
 
-        // Render subtitles centered at bottom or custom positioned
-        val activeCue = subtitleCues.firstOrNull { currentPositionMs in it.startTimeMs..it.endTimeMs }
-            ?: if (isSubtitlesEditingActive && subtitleOperation != null) {
-                com.tharunbirla.librecuts.models.SubtitleCue(0, 0, "[Subtitle Preview]")
-            } else {
-                null
-            }
-
-        if (activeCue != null) {
-            val subOp = subtitleOperation
-            val fontSizeVal = subOp?.fontSize ?: 22
-            paint.textSize = fontSizeVal.toFloat() * context.resources.displayMetrics.density * scale
-            if (subOp?.fontPath != null) {
-                try {
-                    paint.typeface = android.graphics.Typeface.createFromFile(subOp.fontPath)
-                } catch (e: Exception) {
-                    paint.typeface = android.graphics.Typeface.DEFAULT
+        // Render CapCut-style animated / templated captions using shared WYSIWYG renderer
+        hasVisibleCaptionBounds = false
+        activeRenderedCueIndex = null
+        val subOp = subtitleOperation
+        if (subOp != null) {
+            val style = subOp.resolvedCaptionStyle()
+            val effectiveTimeMs = (currentPositionMs + style.syncOffsetMs).coerceAtLeast(0L)
+            val activeState = com.tharunbirla.librecuts.captions.CaptionWordTimingEngine
+                .resolveActiveStateFromWindows(cachedCaptionWindows, effectiveTimeMs)
+                ?: if (isSubtitlesEditingActive) {
+                    val previewText = when (style.displayMode) {
+                        com.tharunbirla.librecuts.models.CaptionDisplayMode.WORD_BY_WORD -> "CAPTIONS"
+                        com.tharunbirla.librecuts.models.CaptionDisplayMode.THREE_WORDS -> "Watch captions pop"
+                        com.tharunbirla.librecuts.models.CaptionDisplayMode.FULL_SENTENCE -> "Watch your captions come alive"
+                    }
+                    val previewCue = com.tharunbirla.librecuts.models.SubtitleCue(0L, 2000L, previewText)
+                    val previewWords = com.tharunbirla.librecuts.captions.CaptionWordTimingEngine.resolveWordsForCue(previewCue)
+                    val activeIdx = (previewWords.size / 2).coerceIn(0, (previewWords.size - 1).coerceAtLeast(0))
+                    com.tharunbirla.librecuts.captions.ActiveCaptionState(
+                        window = com.tharunbirla.librecuts.captions.CaptionDisplayWindow(0L, 2000L, previewWords),
+                        activeWordIndex = activeIdx,
+                        activeWordProgress = 0.35f
+                    )
+                } else {
+                    null
                 }
-            } else {
-                paint.typeface = android.graphics.Typeface.DEFAULT
-            }
-            paint.color = Color.WHITE
 
-            val bgPaint = Paint().apply {
-                isAntiAlias = true
-                style = Paint.Style.FILL
-                color = Color.parseColor("#80000000")
-            }
-            val showBg = true
+            if (activeState != null) {
+                hasVisibleCaptionBounds = true
+                activeRenderedCueIndex = activeState.window.cueIndex.takeIf { it >= 0 }
 
-            val rectW = videoRect.width()
-            val rectH = videoRect.height()
-            val rectL = videoRect.left
-            val rectT = videoRect.top
+                // Draw CapCut magnetic center-snap guide lines while dragging
+                if (isDraggingSubtitle && showSnapCenterX) {
+                    val cx = videoRect.left + videoRect.width() * 0.5f
+                    canvas.drawLine(cx, videoRect.top, cx, videoRect.bottom, snapGuidePaint)
+                }
+                if (isDraggingSubtitle && showSnapCenterY) {
+                    val cy = videoRect.top + videoRect.height() * 0.5f
+                    canvas.drawLine(videoRect.left, cy, videoRect.right, cy, snapGuidePaint)
+                }
 
-            val maxAvailableWidth = rectW * 0.85f
-            val lines = wrapTextForCanvas(activeCue.text, paint, maxAvailableWidth)
-            val textHeight = paint.descent() - paint.ascent()
-            
-            val totalBlockHeight = lines.size * textHeight
-            val maxLineWidth = lines.maxOfOrNull { paint.measureText(it) } ?: 0f
-
-            val refX: Float
-            val refY: Float
-
-            if (subOp != null && subOp.hasCustomPosition()) {
-                refX = rectL + (subOp.relativeX!! * rectW)
-                refY = rectT + (subOp.relativeY!! * rectH)
-                
-                // Draw centering each line horizontally around refX and the whole block vertically around refY
-                var currentY = refY - (totalBlockHeight / 2f) - ((paint.ascent() + paint.descent()) / 2f)
-                
-                // Update bounds for border
-                val paddingVal = 12f * scale
-                subtitleBounds.set(
-                    refX - (maxLineWidth / 2f) - paddingVal,
-                    refY - (totalBlockHeight / 2f) - paddingVal,
-                    refX + (maxLineWidth / 2f) + paddingVal,
-                    refY + (totalBlockHeight / 2f) + paddingVal
+                com.tharunbirla.librecuts.captions.CaptionTemplateRenderer.drawCaption(
+                    canvas = canvas,
+                    videoRect = videoRect,
+                    state = activeState,
+                    subOp = subOp,
+                    style = style,
+                    outBounds = subtitleBounds
                 )
 
-                for (line in lines) {
-                    val lineTextWidth = paint.measureText(line)
-                    val lineX = refX - (lineTextWidth / 2f)
-                    
-                    if (showBg) {
-                        val paddingX = 8f * scale
-                        val paddingY = 4f * scale
-                        canvas.drawRoundRect(
-                            lineX - paddingX,
-                            currentY + paint.ascent() - paddingY,
-                            lineX + lineTextWidth + paddingX,
-                            currentY + paint.descent() + paddingY,
-                            8f * scale, 8f * scale, bgPaint
-                        )
-                    }
-                    canvas.drawText(line, lineX, currentY, paint)
-                    currentY += textHeight
+                // Draw dotted selection border when editing captions or selected on timeline
+                if (isSubtitlesEditingActive || isCaptionSelectedOnTimeline || isDraggingSubtitle) {
+                    canvas.drawRoundRect(subtitleBounds, 10f, 10f, selectionPaint)
                 }
-            } else {
-                // Predefined position alignment
-                val pos = subOp?.position ?: TextPosition.BOTTOM_CENTER
-                
-                when (pos) {
-                    TextPosition.TOP_LEFT -> {
-                        refX = rectL + 16f * scale + (maxLineWidth / 2f)
-                        refY = rectT + 32f * scale + (totalBlockHeight / 2f)
-                    }
-                    TextPosition.TOP_CENTER, TextPosition.CENTER_TOP -> {
-                        refX = rectL + rectW / 2
-                        refY = rectT + 32f * scale + (totalBlockHeight / 2f)
-                    }
-                    TextPosition.TOP_RIGHT -> {
-                        refX = rectL + rectW - 16f * scale - (maxLineWidth / 2f)
-                        refY = rectT + 32f * scale + (totalBlockHeight / 2f)
-                    }
-                    TextPosition.CENTER_LEFT -> {
-                        refX = rectL + 16f * scale + (maxLineWidth / 2f)
-                        refY = rectT + rectH / 2
-                    }
-                    TextPosition.CENTER -> {
-                        refX = rectL + rectW / 2
-                        refY = rectT + rectH / 2
-                    }
-                    TextPosition.CENTER_RIGHT -> {
-                        refX = rectL + rectW - 16f * scale - (maxLineWidth / 2f)
-                        refY = rectT + rectH / 2
-                    }
-                    TextPosition.BOTTOM_LEFT -> {
-                        refX = rectL + 16f * scale + (maxLineWidth / 2f)
-                        refY = rectT + rectH - 16f * scale - (totalBlockHeight / 2f)
-                    }
-                    TextPosition.BOTTOM_CENTER, TextPosition.CENTER_BOTTOM -> {
-                        refX = rectL + rectW / 2
-                        val density = context.resources.displayMetrics.density
-                        refY = rectT + rectH - 24f * scale * density - (totalBlockHeight / 2f)
-                    }
-                    TextPosition.BOTTOM_RIGHT -> {
-                        refX = rectL + rectW - 16f * scale - (maxLineWidth / 2f)
-                        refY = rectT + rectH - 16f * scale - (totalBlockHeight / 2f)
-                    }
-                }
-                
-                // Update bounds for border
-                val paddingVal = 12f * scale
-                subtitleBounds.set(
-                    refX - (maxLineWidth / 2f) - paddingVal,
-                    refY - (totalBlockHeight / 2f) - paddingVal,
-                    refX + (maxLineWidth / 2f) + paddingVal,
-                    refY + (totalBlockHeight / 2f) + paddingVal
-                )
-
-                var currentY = refY - (totalBlockHeight / 2f) - ((paint.ascent() + paint.descent()) / 2f)
-                for (line in lines) {
-                    val lineTextWidth = paint.measureText(line)
-                    val lineX = when (pos) {
-                        TextPosition.TOP_LEFT, TextPosition.CENTER_LEFT, TextPosition.BOTTOM_LEFT -> {
-                            refX - (maxLineWidth / 2f)
-                        }
-                        TextPosition.TOP_RIGHT, TextPosition.CENTER_RIGHT, TextPosition.BOTTOM_RIGHT -> {
-                            refX + (maxLineWidth / 2f) - lineTextWidth
-                        }
-                        else -> {
-                            refX - (lineTextWidth / 2f)
-                        }
-                    }
-                    
-                    if (showBg) {
-                        val paddingX = 8f * scale
-                        val paddingY = 4f * scale
-                        canvas.drawRoundRect(
-                            lineX - paddingX,
-                            currentY + paint.ascent() - paddingY,
-                            lineX + lineTextWidth + paddingX,
-                            currentY + paint.descent() + paddingY,
-                            8f * scale, 8f * scale, bgPaint
-                        )
-                    }
-                    canvas.drawText(line, lineX, currentY, paint)
-                    currentY += textHeight
-                }
-            }
-
-            // Draw dotted selection border if subtitles editing is active
-            if (isSubtitlesEditingActive) {
-                canvas.drawRect(subtitleBounds, selectionPaint)
             }
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (!isSubtitlesEditingActive || subtitleOperation == null) {
-            return super.onTouchEvent(event)
-        }
-
+        val subOp = subtitleOperation ?: return false
+        if (!allowDirectCaptionInteraction && !isSubtitlesEditingActive) return false
+        if (!hasVisibleCaptionBounds) return false
 
         val videoRect = getVideoRect()
+        if (videoRect.width() <= 1f || videoRect.height() <= 1f) return false
+
+        val density = context.resources.displayMetrics.density
+        val hitSlop = 18f * density
+        val dragSlop = 6f * density
+
+        if (isDraggingSubtitle || event.pointerCount >= 2) {
+            scaleGestureDetector.onTouchEvent(event)
+        }
 
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 val touchX = event.x
                 val touchY = event.y
-                if (subtitleBounds.contains(touchX, touchY)) {
+                val expanded = RectF(
+                    subtitleBounds.left - hitSlop,
+                    subtitleBounds.top - hitSlop,
+                    subtitleBounds.right + hitSlop,
+                    subtitleBounds.bottom + hitSlop
+                )
+                if (expanded.contains(touchX, touchY)) {
                     isDraggingSubtitle = true
+                    hasMovedSubtitle = false
+                    showSnapCenterX = false
+                    showSnapCenterY = false
                     dragStartX = touchX
                     dragStartY = touchY
-                    initialRelativeX = subtitleOperation?.relativeX ?: 0.5f
-                    initialRelativeY = subtitleOperation?.relativeY ?: 0.8f
+                    // Anchor directly to actual rendered center so dragging NEVER jumps on first touch
+                    initialRelativeX = ((subtitleBounds.centerX() - videoRect.left) / videoRect.width()).coerceIn(0.05f, 0.95f)
+                    initialRelativeY = ((subtitleBounds.centerY() - videoRect.top) / videoRect.height()).coerceIn(0.05f, 0.95f)
+                    currentDragRelX = initialRelativeX
+                    currentDragRelY = initialRelativeY
+                    val cueIdx = activeRenderedCueIndex
+                    initialFontSize = if (cueIdx != null && cueIdx in subOp.cues.indices) {
+                        subOp.cues[cueIdx].fontSizeOverride ?: subOp.fontSize
+                    } else subOp.fontSize
+                    currentPinchFontSize = initialFontSize
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
                     return true
                 }
+                return false
             }
+
             android.view.MotionEvent.ACTION_MOVE -> {
-                if (isDraggingSubtitle) {
-                    val deltaX = event.x - dragStartX
-                    val deltaY = event.y - dragStartY
-                    val newRelX = (initialRelativeX + deltaX / videoRect.width()).coerceIn(0f, 1f)
-                    val newRelY = (initialRelativeY + deltaY / videoRect.height()).coerceIn(0f, 1f)
+                if (!isDraggingSubtitle) return false
+                if (isPinchingSubtitle || event.pointerCount >= 2) return true
+
+                val deltaX = event.x - dragStartX
+                val deltaY = event.y - dragStartY
+                if (!hasMovedSubtitle && kotlin.math.hypot(deltaX.toDouble(), deltaY.toDouble()) < dragSlop) {
+                    return true
+                }
+                hasMovedSubtitle = true
+
+                var newRelX = (initialRelativeX + deltaX / videoRect.width()).coerceIn(0.05f, 0.95f)
+                var newRelY = (initialRelativeY + deltaY / videoRect.height()).coerceIn(0.05f, 0.95f)
+
+                // Magnetic center snap (within +-2.5% of video center)
+                showSnapCenterX = kotlin.math.abs(newRelX - 0.5f) < 0.025f
+                showSnapCenterY = kotlin.math.abs(newRelY - 0.5f) < 0.025f
+                if (showSnapCenterX) newRelX = 0.5f
+                if (showSnapCenterY) newRelY = 0.5f
+
+                currentDragRelX = newRelX
+                currentDragRelY = newRelY
+
+                val previewCb = onSubtitleTransformPreview
+                if (previewCb != null) {
+                    previewCb.invoke(activeRenderedCueIndex, newRelX, newRelY, currentPinchFontSize)
+                } else {
                     onSubtitlePositionChanged?.invoke(newRelX, newRelY)
-                    return true
                 }
+                invalidate()
+                return true
             }
+
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                if (isDraggingSubtitle) {
-                    isDraggingSubtitle = false
-                    return true
+                if (!isDraggingSubtitle) return false
+                val moved = hasMovedSubtitle
+                val cueIdx = activeRenderedCueIndex
+                isDraggingSubtitle = false
+                isPinchingSubtitle = false
+                hasMovedSubtitle = false
+                showSnapCenterX = false
+                showSnapCenterY = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+
+                if (moved) {
+                    val commitCb = onSubtitleTransformCommitted
+                    if (commitCb != null) {
+                        commitCb.invoke(cueIdx, currentDragRelX, currentDragRelY, currentPinchFontSize)
+                    } else {
+                        onSubtitlePositionChanged?.invoke(currentDragRelX, currentDragRelY)
+                    }
+                } else if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastCaptionTapTimeMs <= 300L) {
+                        lastCaptionTapTimeMs = 0L
+                        onSubtitleDoubleTapped?.invoke(cueIdx)
+                    } else {
+                        lastCaptionTapTimeMs = now
+                        onSubtitleTapped?.invoke(cueIdx)
+                    }
                 }
+                return true
             }
         }
-        return true
+        return false
     }
 
     private fun wrapTextForCanvas(text: String, paint: Paint, maxWidth: Float): List<String> {

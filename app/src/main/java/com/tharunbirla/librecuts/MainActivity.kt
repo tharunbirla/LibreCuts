@@ -249,6 +249,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnConfigureGeminiModel.setBounceClickListener {
             com.tharunbirla.librecuts.ai.ui.AiSettingsDialogHelper.showSttProviderDialog(
                 context = this,
+                scope = lifecycleScope,
                 configStore = aiConfigStore
             ) { updateAiSettingsUI(aiConfigStore) }
         }

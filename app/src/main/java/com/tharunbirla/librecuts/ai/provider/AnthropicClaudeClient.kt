@@ -43,6 +43,30 @@ class AnthropicClaudeClient(
         postMessages(payload.toString()).map { "Connected to $model" }
     }
 
+    suspend fun listModels(): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Enter your Claude API key first."))
+        }
+        try {
+            val req = Request.Builder()
+                .url("$normalizedBase/models")
+                .header("x-api-key", apiKey)
+                .header("anthropic-version", "2023-06-01")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    Result.failure(IllegalStateException("Claude API error (HTTP ${resp.code}): ${body.take(180)}"))
+                } else {
+                    Result.success(UniversalProviderParsers.parseOpenAiModelsList(body, whisperOnly = false))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Network error: ${e.message}", e))
+        }
+    }
+
     suspend fun planPromptEdits(
         userPrompt: String,
         transcript: TranscriptDocument,

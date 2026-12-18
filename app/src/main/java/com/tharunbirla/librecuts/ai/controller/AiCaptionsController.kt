@@ -23,8 +23,10 @@ import com.tharunbirla.librecuts.ai.dsp.SilenceDetector
 import com.tharunbirla.librecuts.ai.provider.AiProviderFactory
 import com.tharunbirla.librecuts.ai.provider.GeminiResponseParser
 import com.tharunbirla.librecuts.ai.ui.AiSettingsDialogHelper
+import com.tharunbirla.librecuts.captions.AcousticCaptionAligner
 import com.tharunbirla.librecuts.models.EditOperation
 import com.tharunbirla.librecuts.models.SubtitleCue
+import com.tharunbirla.librecuts.models.SubtitleWord
 import com.tharunbirla.librecuts.models.TranscriptDocument
 import com.tharunbirla.librecuts.models.TranscriptToken
 import com.tharunbirla.librecuts.models.VideoProject
@@ -126,21 +128,6 @@ class AiCaptionsController(
     private fun generateCaptionsFromAudio() {
         val project = viewModel.project.value ?: return
 
-        // If a synced AI transcript already exists on this project, build captions instantly!
-        val existingTranscript = project.transcript
-        if (existingTranscript != null && existingTranscript.hasAiAnalysis && existingTranscript.tokens.isNotEmpty()) {
-            val synced = TimelineCutCompiler.syncTranscriptWithProject(existingTranscript, project)
-            val kept = TimelineCutCompiler.extractKeptSegmentsForSource(project, synced.sourceDurationMs)
-            val count = AiEditToolExecutor.generateAndApplyCaptions(
-                context = context,
-                viewModel = viewModel,
-                transcript = synced,
-                timeMapper = TimelineTimeMapper(kept)
-            )
-            Toast.makeText(context, "$count captions created", Toast.LENGTH_SHORT).show()
-            return
-        }
-
         if (!configStore.hasAiConfigured() && configStore.sttApiKey.isBlank()) {
             Toast.makeText(context, "Configure AI Provider or Transcription Engine in App Settings", Toast.LENGTH_LONG).show()
             return
@@ -151,30 +138,38 @@ class AiCaptionsController(
             activeJob = scope.launch {
                 var chunksToClean: List<com.tharunbirla.librecuts.ai.audio.PreparedAudioChunk> = emptyList()
                 try {
-                    setProgress(true, "Generating captions…", "Extracting audio")
+                    setProgress(true, "Generating captions…", "Extracting audio & speech envelope")
                     val sourceDurMs = getSourceDurationMs().takeIf { it > 0L } ?: 120_000L
-                    val chunks = AudioChunkPreparer.prepareFastAudioForCaptions(
+                    val isWhisper = AiProviderFactory.isWhisperBasedStt(configStore)
+
+                    // Single-pass PCM (for 10ms acoustic alignment) + compact MP3
+                    // Whisper keeps accurate +-30ms word sync on 90-120s chunks; Gemini uses shorter 26-35s chunks to prevent drift
+                    val bundle = AudioChunkPreparer.analyzeAndPrepareSinglePass(
                         context = context,
                         sourceUri = project.sourceUri,
-                        knownDurationMs = sourceDurMs
+                        knownDurationMs = sourceDurMs,
+                        thresholdDb = configStore.defaultSilenceThresholdDb,
+                        minSilenceMs = configStore.defaultMinSilenceMs,
+                        targetChunkMs = if (isWhisper) 90_000L else 26_000L,
+                        maxChunkMs = if (isWhisper) 120_000L else 35_000L
                     ).getOrElse { err ->
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, err.message ?: "Audio prep failed", Toast.LENGTH_LONG).show()
                         }
                         return@launch
                     }
-                    chunksToClean = chunks
+                    chunksToClean = bundle.chunks
 
-                    // Ultra-fast parallel phrase-chunk captions
-                    setProgress(true, "Generating captions…", "Listening to audio")
+                    // Parallel transcription with exact word-level timings (Whisper / Gemini Transcribe 1)
+                    setProgress(true, "Generating captions…", "Listening & aligning words")
                     val client = AiProviderFactory.create(configStore)
-                    val results = chunks.map { chunk ->
+                    val results = bundle.chunks.map { chunk ->
                         async(Dispatchers.IO) {
                             client.generateCaptionsForChunk(chunk)
                         }
                     }.awaitAll()
 
-                    val sourceCues = mutableListOf<SubtitleCue>()
+                    val rawSourceCues = mutableListOf<SubtitleCue>()
                     for (r in results) {
                         val parsed = r.getOrElse { err ->
                             withContext(Dispatchers.Main) {
@@ -182,29 +177,58 @@ class AiCaptionsController(
                             }
                             return@launch
                         }
-                        sourceCues.addAll(parsed)
+                        rawSourceCues.addAll(parsed)
                     }
 
-                    // Remap source-time cues to current edited timeline segments
+                    // Snap phrase cues lacking exact word timestamps onto 10ms vocal energy (preserves exact Whisper / Gemini Transcribe 1 words)
+                    val alignedSourceCues = AcousticCaptionAligner.alignCuesToEnvelope(
+                        cues = rawSourceCues,
+                        envelope = bundle.analysis.envelope
+                    )
+
+                    // Remap source-time cues AND per-word timings to current edited timeline segments
                     val kept = TimelineCutCompiler.extractKeptSegmentsForSource(project, sourceDurMs)
                     val mapper = TimelineTimeMapper(kept)
-                    val timelineCues = sourceCues
+                    val timelineCues = alignedSourceCues
                         .sortedBy { it.startTimeMs }
                         .mapNotNull { cue ->
-                            val mid = (cue.startTimeMs + cue.endTimeMs) / 2L
-                            val mappedMid = mapper.sourceToTimeline(mid) ?: return@mapNotNull null
-                            val start = mapper.sourceToTimeline(cue.startTimeMs)
-                                ?: (mappedMid - (cue.endTimeMs - cue.startTimeMs) / 2L).coerceAtLeast(0L)
-                            val end = (mapper.sourceToTimeline(cue.endTimeMs)
-                                ?: (mappedMid + (cue.endTimeMs - cue.startTimeMs) / 2L))
-                                .coerceAtLeast(start + 250L)
-                            SubtitleCue(start, end, cue.text)
+                            val mappedWords = cue.words?.mapNotNull { w ->
+                                val wMid = (w.startTimeMs + w.endTimeMs) / 2L
+                                val mMid = mapper.sourceToTimeline(wMid) ?: return@mapNotNull null
+                                val ws = mapper.sourceToTimeline(w.startTimeMs)
+                                    ?: (mMid - (w.endTimeMs - w.startTimeMs) / 2L).coerceAtLeast(0L)
+                                val we = (mapper.sourceToTimeline(w.endTimeMs)
+                                    ?: (mMid + (w.endTimeMs - w.startTimeMs) / 2L))
+                                    .coerceAtLeast(ws + 40L)
+                                SubtitleWord(w.text, ws, we)
+                            }?.takeIf { it.isNotEmpty() }
+
+                            if (mappedWords != null) {
+                                val start = mappedWords.first().startTimeMs
+                                val end = mappedWords.last().endTimeMs.coerceAtLeast(start + 120L)
+                                SubtitleCue(start, end, mappedWords.joinToString(" ") { it.text }, mappedWords)
+                            } else {
+                                val mid = (cue.startTimeMs + cue.endTimeMs) / 2L
+                                val mappedMid = mapper.sourceToTimeline(mid) ?: return@mapNotNull null
+                                val start = mapper.sourceToTimeline(cue.startTimeMs)
+                                    ?: (mappedMid - (cue.endTimeMs - cue.startTimeMs) / 2L).coerceAtLeast(0L)
+                                val end = (mapper.sourceToTimeline(cue.endTimeMs)
+                                    ?: (mappedMid + (cue.endTimeMs - cue.startTimeMs) / 2L))
+                                    .coerceAtLeast(start + 200L)
+                                SubtitleCue(start, end, cue.text)
+                            }
                         }
                         .toMutableList()
 
                     for (i in 0 until timelineCues.size - 1) {
                         if (timelineCues[i].endTimeMs > timelineCues[i + 1].startTimeMs) {
-                            timelineCues[i] = timelineCues[i].copy(endTimeMs = timelineCues[i + 1].startTimeMs)
+                            val clampedEnd = timelineCues[i + 1].startTimeMs.coerceAtLeast(timelineCues[i].startTimeMs + 40L)
+                            val clampedWords = timelineCues[i].words?.map { w ->
+                                val ws = w.startTimeMs.coerceAtMost(clampedEnd - 20L).coerceAtLeast(timelineCues[i].startTimeMs)
+                                val we = w.endTimeMs.coerceIn(ws + 20L, clampedEnd)
+                                w.copy(startTimeMs = ws, endTimeMs = we)
+                            }
+                            timelineCues[i] = timelineCues[i].copy(endTimeMs = clampedEnd, words = clampedWords)
                         }
                     }
 
@@ -213,13 +237,19 @@ class AiCaptionsController(
                     val srtFile = File(srtDir, "ai_captions_${System.currentTimeMillis()}.srt")
                     srtFile.writeText(srtContent)
 
+                    val syncedWordsCount = timelineCues.count { !it.words.isNullOrEmpty() }
                     withContext(Dispatchers.Main) {
                         viewModel.applyAiGeneratedSubtitles(
                             subtitlesUri = Uri.fromFile(srtFile),
                             srtContent = srtContent,
                             cues = timelineCues
                         )
-                        Toast.makeText(context, "${timelineCues.size} captions created", Toast.LENGTH_SHORT).show()
+                        val suffix = if (syncedWordsCount == timelineCues.size && timelineCues.isNotEmpty()) {
+                            " (word-synced)"
+                        } else ""
+                        Toast.makeText(context, "${timelineCues.size} captions placed on timeline$suffix", Toast.LENGTH_SHORT).show()
+                        // CapCut-style: return straight to the live timeline so the new Caption Track is immediately editable
+                        onClosePanel()
                     }
                 } catch (ce: CancellationException) {
                     throw ce
@@ -258,7 +288,15 @@ class AiCaptionsController(
                 } else {
                     updateCues { list ->
                         if (index in list.indices) {
-                            list[index] = list[index].copy(text = newText)
+                            val existing = list[index]
+                            val oldWords = existing.words
+                            val newTokens = newText.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                            val updatedWords = if (!oldWords.isNullOrEmpty() && oldWords.size == newTokens.size) {
+                                oldWords.mapIndexed { wi, w -> w.copy(text = newTokens[wi]) }
+                            } else {
+                                null
+                            }
+                            list[index] = existing.copy(text = newText, words = updatedWords)
                         }
                     }
                 }
