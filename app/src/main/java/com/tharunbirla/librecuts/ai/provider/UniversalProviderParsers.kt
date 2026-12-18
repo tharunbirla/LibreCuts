@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.tharunbirla.librecuts.models.SubtitleCue
+import com.tharunbirla.librecuts.models.SubtitleWord
 import com.tharunbirla.librecuts.models.TranscriptIssueTag
 import com.tharunbirla.librecuts.models.TranscriptToken
 import com.tharunbirla.librecuts.models.TranscriptTokenKind
@@ -98,7 +99,10 @@ object UniversalProviderParsers {
     }
 
     /**
-     * Parses Whisper `verbose_json` segments directly into fast SubtitleCues.
+     * Parses Whisper `verbose_json` into SubtitleCues.
+     * Prioritizes exact word-level `words[]` timestamps (returned by Groq/OpenAI Whisper when
+     * `timestamp_granularities[]=word` is set) so 1-Word, 3-Word, and active-word highlight
+     * templates stay frame-accurate. Falls back to `segments[]` only if `words[]` is absent.
      */
     fun parseWhisperCaptionCues(
         responseBody: String,
@@ -106,6 +110,26 @@ object UniversalProviderParsers {
     ): Result<List<SubtitleCue>> {
         return try {
             val root = JsonParser.parseString(responseBody).asJsonObject
+            val wordsArr = root.getAsJsonArray("words")
+            if (wordsArr != null && wordsArr.size() > 0) {
+                val parsedWords = mutableListOf<SubtitleWord>()
+                for (el in wordsArr) {
+                    if (!el.isJsonObject) continue
+                    val obj = el.asJsonObject
+                    val wordText = obj.get("word")?.asString?.trim().orEmpty()
+                    if (wordText.isEmpty()) continue
+                    val startSec = obj.get("start")?.asDouble ?: continue
+                    val endSec = obj.get("end")?.asDouble ?: (startSec + 0.18)
+                    val startMs = chunkOffsetMs + (startSec * 1000.0).toLong().coerceAtLeast(0L)
+                    val endMs = (chunkOffsetMs + (endSec * 1000.0).toLong()).coerceAtLeast(startMs + 40L)
+                    parsedWords.add(SubtitleWord(wordText, startMs, endMs))
+                }
+                if (parsedWords.isNotEmpty()) {
+                    return Result.success(groupWordsIntoCaptionCues(parsedWords))
+                }
+            }
+
+            // Fallback when a custom Whisper server only returns segment-level timestamps
             val cues = mutableListOf<SubtitleCue>()
             val segmentsArr = root.getAsJsonArray("segments")
             if (segmentsArr != null && segmentsArr.size() > 0) {
@@ -392,6 +416,82 @@ object UniversalProviderParsers {
             })
         }
         return claudeTools
+    }
+
+    /**
+     * Groups exact per-word [SubtitleWord] timings into clean CapCut-sized 5-7 word sentence cues,
+     * splitting naturally on punctuation or pauses (>450ms) while preserving every exact word timing.
+     */
+    fun groupWordsIntoCaptionCues(
+        words: List<SubtitleWord>,
+        maxWordsPerCue: Int = 6,
+        maxCharsPerCue: Int = 38,
+        maxGapMs: Long = 450L
+    ): List<SubtitleCue> {
+        if (words.isEmpty()) return emptyList()
+        val sorted = words.sortedBy { it.startTimeMs }
+        val cues = mutableListOf<SubtitleCue>()
+        val group = mutableListOf<SubtitleWord>()
+        var charLen = 0
+
+        fun flush() {
+            if (group.isEmpty()) return
+            val text = group.joinToString(" ") { it.text }
+            val start = group.first().startTimeMs
+            val end = group.last().endTimeMs.coerceAtLeast(start + 120L)
+            cues.add(SubtitleCue(start, end, text, group.toList()))
+            group.clear()
+            charLen = 0
+        }
+
+        for (w in sorted) {
+            val gap = if (group.isNotEmpty()) w.startTimeMs - group.last().endTimeMs else 0L
+            val prevEndsSentence = group.isNotEmpty() && group.last().text.let {
+                it.endsWith(".") || it.endsWith("?") || it.endsWith("!")
+            }
+            val exceed = group.size >= maxWordsPerCue ||
+                (charLen + w.text.length + 1 > maxCharsPerCue && group.isNotEmpty()) ||
+                gap > maxGapMs ||
+                prevEndsSentence
+            if (exceed) flush()
+            group.add(w)
+            charLen += w.text.length + 1
+        }
+        flush()
+
+        for (i in 0 until cues.size - 1) {
+            if (cues[i].endTimeMs > cues[i + 1].startTimeMs) {
+                val clampedEnd = cues[i + 1].startTimeMs.coerceAtLeast(cues[i].startTimeMs + 40L)
+                cues[i] = cues[i].copy(endTimeMs = clampedEnd)
+            }
+        }
+        return cues
+    }
+
+    /**
+     * Parses OpenAI/Groq/OpenRouter/NVIDIA/Anthropic `GET /models` JSON (`{ data: [{ id }] }`).
+     */
+    fun parseOpenAiModelsList(responseBody: String, whisperOnly: Boolean = false): List<String> {
+        return try {
+            val root = JsonParser.parseString(responseBody).asJsonObject
+            val arr = root.getAsJsonArray("data") ?: root.getAsJsonArray("models") ?: return emptyList()
+            val ids = mutableListOf<String>()
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val id = (el.asJsonObject.get("id") ?: el.asJsonObject.get("name"))?.asString?.trim().orEmpty()
+                if (id.isEmpty()) continue
+                if (whisperOnly) {
+                    if (id.contains("whisper", ignoreCase = true) || id.contains("transcribe", ignoreCase = true)) {
+                        ids.add(id)
+                    }
+                } else {
+                    ids.add(id)
+                }
+            }
+            ids.distinct().sorted()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun stripCodeFences(raw: String): String {

@@ -632,6 +632,15 @@
             android:layout_marginTop="8dp"
             android:visibility="gone" />
 
+        <!-- Caption Contextual Selection Dock (shown when tapping a caption block on timeline) -->
+        <include
+            android:id="@+id/captionSelectionToolbar"
+            layout="@layout/caption_selection_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
+
         <!-- Background Editing Toolbar (inline mode, hidden by default) -->
         <include
             android:id="@+id/backgroundEditingToolbar"

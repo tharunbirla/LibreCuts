@@ -471,15 +471,20 @@ fun VideoEditingViewModel.applyAiGeneratedSubtitles(
     fontSize: Int = 22,
     position: TextPosition = TextPosition.BOTTOM_CENTER
 ) {
+    val existing = project.value?.operations?.filterIsInstance<EditOperation.AddSubtitles>()?.firstOrNull()
     val subOp = EditOperation.AddSubtitles(
         subtitlesUri = subtitlesUri,
         srtContent = srtContent,
         fileName = fileName,
         cues = cues,
-        color = color,
-        backgroundColor = backgroundColor,
-        fontSize = fontSize,
-        position = position
+        color = existing?.color ?: color,
+        backgroundColor = existing?.backgroundColor ?: backgroundColor,
+        fontSize = existing?.fontSize ?: fontSize,
+        position = existing?.position ?: position,
+        relativeX = existing?.relativeX,
+        relativeY = existing?.relativeY,
+        fontPath = existing?.fontPath,
+        captionStyle = existing?.captionStyle ?: com.tharunbirla.librecuts.models.CaptionStyleConfig()
     )
     executeCommand(ReplaceAllOfTypeCommand(EditOperation.AddSubtitles::class.java, listOf(subOp), "AI Auto Captions"))
 }

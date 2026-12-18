@@ -2,6 +2,8 @@ package com.tharunbirla.librecuts.ai.ui
 
 import android.content.Context
 import android.text.InputType
+import android.view.Gravity
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -11,6 +13,7 @@ import com.tharunbirla.librecuts.ai.audio.CleanvoiceAudioEnhancer
 import com.tharunbirla.librecuts.ai.audio.CustomEndpointAudioEnhancer
 import com.tharunbirla.librecuts.ai.config.AiConfigStore
 import com.tharunbirla.librecuts.ai.config.AiProviderPreset
+import com.tharunbirla.librecuts.ai.config.AiWireProtocol
 import com.tharunbirla.librecuts.ai.config.SttProviderPreset
 import com.tharunbirla.librecuts.ai.provider.AiProviderFactory
 import kotlinx.coroutines.CoroutineScope
@@ -41,12 +44,6 @@ object AiSettingsDialogHelper {
             .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
                 dialog.dismiss()
                 val chosen = presets[which]
-                val switchedProvider = chosen != configStore.aiProviderPreset
-                configStore.aiProviderPreset = chosen
-                if (switchedProvider) {
-                    configStore.aiBaseUrl = chosen.defaultBaseUrl
-                    configStore.aiModel = chosen.defaultModel
-                }
                 showAiCredentialsDialog(context, scope, configStore, chosen, onUpdated)
             }
             .setNegativeButton("Cancel", null)
@@ -60,13 +57,14 @@ object AiSettingsDialogHelper {
         preset: AiProviderPreset = configStore.aiProviderPreset,
         onUpdated: () -> Unit = {}
     ) {
+        val isSameProvider = preset == configStore.aiProviderPreset
         val container = createDialogColumn(context)
 
         val tvInfo = TextView(context).apply {
             val hintNote = when {
-                preset.supportsNativeAudio -> "Supports both AI editing and direct audio transcription/captions."
-                preset.supportsWhisperEndpoint -> "Supports AI editing and Whisper audio transcription/captions."
-                else -> "Great for AI editing & prompts. Set a Transcription Engine (e.g. Groq Whisper or Gemini) for audio & captions."
+                preset.supportsNativeAudio -> "Supports AI editing, Gemini Transcribe 1 word sync, and direct audio."
+                preset.supportsWhisperEndpoint -> "Supports AI editing and Whisper word-level captions."
+                else -> "Great for AI editing & prompts. Pick Groq Whisper or Gemini Transcribe 1 under Transcription Engine for word-synced captions."
             }
             text = hintNote
             textSize = 12f
@@ -76,31 +74,68 @@ object AiSettingsDialogHelper {
         val urlInput = EditText(context).apply {
             hint = "Base URL"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(configStore.aiBaseUrl)
+            setText(if (isSameProvider) configStore.aiBaseUrl else preset.defaultBaseUrl)
         }
 
-        val modelHint = if (preset.suggestedModels.isNotEmpty()) {
-            "Model (e.g. ${preset.suggestedModels.joinToString(", ")})"
-        } else {
-            "Model ID"
+        val modelRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val modelInput = EditText(context).apply {
-            hint = modelHint
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            hint = "Model ID"
             inputType = InputType.TYPE_CLASS_TEXT
-            setText(configStore.aiModel)
+            setText(if (isSameProvider) configStore.aiModel else preset.defaultModel)
         }
-
         val keyInput = EditText(context).apply {
             hint = if (preset == AiProviderPreset.CUSTOM) "API Key (optional for local Ollama)" else "${preset.displayName} API Key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(configStore.aiApiKey)
+            setText(if (isSameProvider) configStore.aiApiKey else "")
             setSelection(text.length)
         }
 
+        val btnFetchModels = Button(context).apply {
+            text = "Fetch"
+            isAllCaps = false
+            setOnClickListener {
+                val baseUrl = urlInput.text.toString().trim().ifBlank { preset.defaultBaseUrl }
+                val apiKey = keyInput.text.toString().trim()
+                Toast.makeText(context, "Fetching live models…", Toast.LENGTH_SHORT).show()
+                scope.launch {
+                    val res = AiProviderFactory.fetchLiveModels(
+                        configStore = configStore,
+                        protocol = preset.protocol,
+                        baseUrl = baseUrl,
+                        apiKey = apiKey,
+                        whisperOnly = false
+                    )
+                    withContext(Dispatchers.Main) {
+                        res.fold(
+                            onSuccess = { models ->
+                                if (models.isEmpty()) {
+                                    Toast.makeText(context, "No models returned by endpoint", Toast.LENGTH_LONG).show()
+                                } else {
+                                    showModelSelectionList(context, "${preset.displayName} Models", models) { picked ->
+                                        modelInput.setText(picked)
+                                        modelInput.setSelection(picked.length)
+                                    }
+                                }
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(context, err.message ?: "Failed to fetch models", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        modelRow.addView(modelInput)
+        modelRow.addView(btnFetchModels)
+
         container.addView(tvInfo)
         container.addView(urlInput)
-        container.addView(modelInput)
         container.addView(keyInput)
+        container.addView(modelRow)
 
         fun persistFields() {
             configStore.aiProviderPreset = preset
@@ -137,6 +172,7 @@ object AiSettingsDialogHelper {
 
     fun showSttProviderDialog(
         context: Context,
+        scope: CoroutineScope,
         configStore: AiConfigStore,
         onUpdated: () -> Unit = {}
     ) {
@@ -149,17 +185,12 @@ object AiSettingsDialogHelper {
             .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
                 dialog.dismiss()
                 val chosen = presets[which]
-                val switched = chosen != configStore.sttProviderPreset
-                configStore.sttProviderPreset = chosen
                 if (chosen == SttProviderPreset.AUTO) {
+                    configStore.sttProviderPreset = chosen
                     onUpdated()
                     Toast.makeText(context, "Using primary AI provider for transcription", Toast.LENGTH_SHORT).show()
                 } else {
-                    if (switched) {
-                        configStore.sttBaseUrl = chosen.defaultBaseUrl
-                        configStore.sttModel = chosen.defaultModel
-                    }
-                    showSttCredentialsDialog(context, configStore, chosen, onUpdated)
+                    showSttCredentialsDialog(context, scope, configStore, chosen, onUpdated)
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -168,41 +199,142 @@ object AiSettingsDialogHelper {
 
     private fun showSttCredentialsDialog(
         context: Context,
+        scope: CoroutineScope,
         configStore: AiConfigStore,
         preset: SttProviderPreset,
         onUpdated: () -> Unit
     ) {
+        val isSameStt = preset == configStore.sttProviderPreset
+        val canReusePrimary = AiProviderFactory.canReusePrimaryKeyForStt(configStore.aiProviderPreset, preset)
         val container = createDialogColumn(context)
+
         val urlInput = EditText(context).apply {
             hint = "Endpoint Base URL"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(configStore.sttBaseUrl)
+            setText(if (isSameStt) configStore.sttBaseUrl else preset.defaultBaseUrl)
         }
-        val modelInput = EditText(context).apply {
-            hint = "Model (e.g. ${preset.defaultModel})"
-            setText(configStore.sttModel)
-        }
+
         val keyInput = EditText(context).apply {
-            hint = "API Key (leave blank to reuse primary key)"
+            hint = when {
+                canReusePrimary -> "API Key (leave blank to reuse ${configStore.aiProviderPreset.displayName} key)"
+                preset == SttProviderPreset.GROQ_WHISPER -> "Groq API Key (gsk_...)"
+                preset == SttProviderPreset.OPENAI_WHISPER -> "OpenAI API Key (sk-...)"
+                preset == SttProviderPreset.GEMINI_TRANSCRIBE || preset == SttProviderPreset.GEMINI_AUDIO -> "Gemini API Key (AIza...)"
+                else -> "API Key (optional for local Whisper)"
+            }
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(configStore.sttApiKey)
+            setText(if (isSameStt) configStore.sttApiKey else "")
             setSelection(text.length)
         }
+
+        val modelRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val modelInput = EditText(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            hint = "Model (e.g. ${preset.defaultModel})"
+            setText(if (isSameStt) configStore.sttModel else preset.defaultModel)
+        }
+        val btnFetchSttModels = Button(context).apply {
+            text = "Fetch"
+            isAllCaps = false
+            setOnClickListener {
+                val baseUrl = urlInput.text.toString().trim().ifBlank { preset.defaultBaseUrl }
+                val effectiveKey = keyInput.text.toString().trim().ifBlank {
+                    if (canReusePrimary) configStore.aiApiKey else ""
+                }
+                val isGeminiStt = preset == SttProviderPreset.GEMINI_TRANSCRIBE || preset == SttProviderPreset.GEMINI_AUDIO
+                val protocol = if (isGeminiStt) AiWireProtocol.GEMINI else AiWireProtocol.OPENAI_COMPATIBLE
+                Toast.makeText(context, "Fetching models…", Toast.LENGTH_SHORT).show()
+                scope.launch {
+                    val res = AiProviderFactory.fetchLiveModels(
+                        configStore = configStore,
+                        protocol = protocol,
+                        baseUrl = baseUrl,
+                        apiKey = effectiveKey,
+                        whisperOnly = !isGeminiStt,
+                        transcribePreferred = isGeminiStt
+                    )
+                    withContext(Dispatchers.Main) {
+                        res.fold(
+                            onSuccess = { models ->
+                                if (models.isEmpty()) {
+                                    Toast.makeText(context, "No transcription models listed", Toast.LENGTH_LONG).show()
+                                } else {
+                                    showModelSelectionList(context, "${preset.displayName} Models", models) { picked ->
+                                        modelInput.setText(picked)
+                                        modelInput.setSelection(picked.length)
+                                    }
+                                }
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(context, err.message ?: "Failed to fetch models", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        modelRow.addView(modelInput)
+        modelRow.addView(btnFetchSttModels)
+
         container.addView(urlInput)
-        container.addView(modelInput)
         container.addView(keyInput)
+        container.addView(modelRow)
+
+        fun persistStt() {
+            configStore.sttProviderPreset = preset
+            configStore.sttBaseUrl = urlInput.text.toString().trim().ifBlank { preset.defaultBaseUrl }
+            configStore.sttModel = modelInput.text.toString().trim().ifBlank { preset.defaultModel }
+            configStore.sttApiKey = keyInput.text.toString().trim()
+            onUpdated()
+        }
 
         MaterialAlertDialogBuilder(context)
             .setTitle(preset.displayName)
             .setView(container)
             .setPositiveButton("Save") { _, _ ->
-                configStore.sttProviderPreset = preset
-                configStore.sttBaseUrl = urlInput.text.toString().trim().ifBlank { preset.defaultBaseUrl }
-                configStore.sttModel = modelInput.text.toString().trim().ifBlank { preset.defaultModel }
-                configStore.sttApiKey = keyInput.text.toString().trim()
-                onUpdated()
+                persistStt()
                 Toast.makeText(context, "${preset.displayName} saved", Toast.LENGTH_SHORT).show()
             }
+            .setNeutralButton("Test") { _, _ ->
+                persistStt()
+                val base = configStore.sttBaseUrl
+                val model = configStore.sttModel
+                val explicitKey = configStore.sttApiKey
+                Toast.makeText(context, "Testing ${preset.displayName}…", Toast.LENGTH_SHORT).show()
+                scope.launch {
+                    val res = AiProviderFactory.testSttConnection(
+                        configStore = configStore,
+                        preset = preset,
+                        baseUrl = base,
+                        model = model,
+                        explicitApiKey = explicitKey
+                    )
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            context,
+                            res.fold(onSuccess = { "Success: $it" }, onFailure = { it.message ?: "Test failed" }),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showModelSelectionList(
+        context: Context,
+        title: String,
+        models: List<String>,
+        onSelected: (String) -> Unit
+    ) {
+        val arr = models.toTypedArray()
+        MaterialAlertDialogBuilder(context)
+            .setTitle(title)
+            .setItems(arr) { _, which -> onSelected(arr[which]) }
             .setNegativeButton("Cancel", null)
             .show()
     }

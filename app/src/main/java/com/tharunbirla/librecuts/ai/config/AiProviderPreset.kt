@@ -25,8 +25,8 @@ enum class AiProviderPreset(
         displayName = "Google Gemini",
         protocol = AiWireProtocol.GEMINI,
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
-        defaultModel = "gemini-2.5-flash",
-        suggestedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"),
+        defaultModel = "gemini-3.5-flash",
+        suggestedModels = listOf("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"),
         supportsNativeAudio = true,
         supportsWhisperEndpoint = false
     ),
@@ -107,9 +107,10 @@ enum class SttProviderPreset(
     val defaultModel: String
 ) {
     AUTO("auto", "Auto (Same as AI Provider)", "", ""),
-    GROQ_WHISPER("groq_whisper", "Groq Whisper Turbo (Fastest)", "https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
+    GEMINI_TRANSCRIBE("gemini_transcribe", "Google Gemini Transcribe 1 (Word Sync)", "https://generativelanguage.googleapis.com/v1beta", "gemini-transcribe-1"),
+    GROQ_WHISPER("groq_whisper", "Groq Whisper Turbo (Fastest Word Sync)", "https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
     OPENAI_WHISPER("openai_whisper", "OpenAI Whisper", "https://api.openai.com/v1", "whisper-1"),
-    GEMINI_AUDIO("gemini_audio", "Google Gemini Audio", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash"),
+    GEMINI_AUDIO("gemini_audio", "Google Gemini Audio (Flash)", "https://generativelanguage.googleapis.com/v1beta", "gemini-3.5-flash"),
     CUSTOM_WHISPER("custom_whisper", "Custom Whisper Endpoint", "http://localhost:8000/v1", "whisper-1");
 
     companion object {

@@ -36,6 +36,9 @@ class OpenAiCompatibleClient(
     private val normalizedBase = baseUrl.trimEnd('/')
 
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
+        if (model.contains("whisper", ignoreCase = true) || model.contains("transcribe", ignoreCase = true)) {
+            return@withContext testWhisperConnection(model)
+        }
         val payload = JsonObject().apply {
             addProperty("model", model)
             addProperty("max_tokens", 8)
@@ -48,6 +51,28 @@ class OpenAiCompatibleClient(
         }
         postJson("$normalizedBase/chat/completions", payload.toString()).map {
             "Connected to $model"
+        }
+    }
+
+    suspend fun testWhisperConnection(whisperModel: String = model): Result<String> = withContext(Dispatchers.IO) {
+        getJson("$normalizedBase/models").map { body ->
+            val models = UniversalProviderParsers.parseOpenAiModelsList(body, whisperOnly = false)
+            if (models.isEmpty() || models.any { it.equals(whisperModel, ignoreCase = true) }) {
+                "Connected ($whisperModel ready)"
+            } else {
+                val whisperAvail = models.filter { it.contains("whisper", ignoreCase = true) }
+                if (whisperAvail.isNotEmpty()) {
+                    "Key valid! Available Whisper models: ${whisperAvail.take(3).joinToString(", ")}"
+                } else {
+                    "Key valid (model '$whisperModel' not listed — tap Fetch Models)"
+                }
+            }
+        }
+    }
+
+    suspend fun listModels(whisperOnly: Boolean = false): Result<List<String>> = withContext(Dispatchers.IO) {
+        getJson("$normalizedBase/models").map { body ->
+            UniversalProviderParsers.parseOpenAiModelsList(body, whisperOnly = whisperOnly)
         }
     }
 
@@ -160,6 +185,7 @@ class OpenAiCompatibleClient(
                 .addFormDataPart("file", chunk.file.name, chunk.file.asRequestBody("audio/mpeg".toMediaType()))
                 .addFormDataPart("model", whisperModel)
                 .addFormDataPart("response_format", "verbose_json")
+                .addFormDataPart("temperature", "0")
                 .addFormDataPart("timestamp_granularities[]", "word")
                 .addFormDataPart("timestamp_granularities[]", "segment")
                 .build()
@@ -181,6 +207,32 @@ class OpenAiCompatibleClient(
             }
         } catch (e: Exception) {
             Result.failure(IllegalStateException("Network error calling transcription API: ${e.message}", e))
+        }
+    }
+
+    private fun getJson(url: String): Result<String> {
+        return try {
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .get()
+            if (apiKey.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $apiKey")
+            }
+            if (normalizedBase.contains("openrouter.ai", ignoreCase = true)) {
+                reqBuilder.header("HTTP-Referer", "https://github.com/tharunbirla/LibreCuts")
+                reqBuilder.header("X-Title", "LibreCuts")
+            }
+
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    Result.failure(IllegalStateException("API error (HTTP ${resp.code}): ${extractError(body)}"))
+                } else {
+                    Result.success(body)
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Network error: ${e.message}", e))
         }
     }
 
