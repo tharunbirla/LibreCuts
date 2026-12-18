@@ -423,6 +423,7 @@ class VideoEditingViewModel : ViewModel() {
         fontFilePath: String?,
         inputLabel: String = "[0:v]",
         imageInputIndices: List<Pair<Int, EditOperation.AddImageOverlay>> = emptyList(),
+        captionInputIndices: List<Pair<Int, EditOperation.AddSubtitles>> = emptyList(),
         density: Float = 1.0f,
         sourceVideoHeight: Int = 1080
     ): Pair<List<String>, String> {
@@ -559,61 +560,74 @@ class VideoEditingViewModel : ViewModel() {
                     }
                 }
                 is EditOperation.AddSubtitles -> {
-                    val effectiveDensity = if (density > 0.5f) density else 2.75f
-                    val refHeight = if (sourceVideoHeight > 0) sourceVideoHeight.toFloat() else 1080f
-                    val scaledFontSize = (op.fontSize * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(16)
-                    val boxBorderW = (8f * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(4)
-                    val marginY = (24f * effectiveDensity * (refHeight / 1080f)).toInt()
-                    val lineSpacing = (scaledFontSize * 1.25f).toInt()
-                    
-                    for (cue in op.cues) {
-                        val lines = getWrappedSubtitleLines(cue.text, op.fontSize, effectiveDensity)
-                        val totalBlockHeight = lines.size * lineSpacing
-                        val enablePart = buildEnableExpr(cue.startTimeMs, cue.endTimeMs)
-                        
-                        val fontToUse = op.fontPath ?: fontFilePath
-                        val fontPart = if (!fontToUse.isNullOrBlank()) {
-                            val escapedFont = fontToUse
-                                .replace("\\", "\\\\")
-                                .replace("'", "\\'")
-                                .replace(":", "\\:")
-                            "fontfile='$escapedFont':"
-                        } else {
-                            ""
-                        }
+                    val captionInputIndex = captionInputIndices.find { it.second.id == op.id }?.first
+                    if (captionInputIndex != null) {
+                        val capRgbaLabel = "[cap_rgba_$stageIndex]"
+                        val capScaledLabel = "[cap_scaled_$stageIndex]"
+                        val capRefLabel = "[cap_ref_$stageIndex]"
+                        val nextLabel = "[v$stageIndex]"
+                        stages.add("[$captionInputIndex:v]format=rgba$capRgbaLabel")
+                        stages.add("${capRgbaLabel}${currentLabel}scale2ref=w=iw:h=ih${capScaledLabel}${capRefLabel}")
+                        stages.add("${capRefLabel}${capScaledLabel}overlay=0:0:eof_action=pass$nextLabel")
+                        currentLabel = nextLabel
+                        stageIndex++
+                    } else {
+                        val effectiveDensity = if (density > 0.5f) density else 2.75f
+                        val refHeight = if (sourceVideoHeight > 0) sourceVideoHeight.toFloat() else 1080f
+                        val scaledFontSize = (op.fontSize * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(16)
+                        val boxBorderW = (8f * effectiveDensity * (refHeight / 1080f)).toInt().coerceAtLeast(4)
+                        val marginY = (24f * effectiveDensity * (refHeight / 1080f)).toInt()
+                        val lineSpacing = (scaledFontSize * 1.25f).toInt()
 
-                        for ((lineIdx, lineText) in lines.withIndex()) {
-                            val escapedLine = lineText
-                                .replace("\\", "\\\\")
-                                .replace("'", "\\\\'")
-                                .replace(":", "\\:")
+                        for (cue in op.cues) {
+                            val lines = getWrappedSubtitleLines(cue.text, op.fontSize, effectiveDensity)
+                            val totalBlockHeight = lines.size * lineSpacing
+                            val enablePart = buildEnableExpr(cue.startTimeMs, cue.endTimeMs)
 
-                            val lineOffset = lineIdx * lineSpacing
-
-                            val posPart = if (op.hasCustomPosition()) {
-                                val startY = "(h*${op.relativeY})-${totalBlockHeight / 2}"
-                                "x='(w*${op.relativeX})-(tw/2)':y='$startY+$lineOffset'"
+                            val fontToUse = op.fontPath ?: fontFilePath
+                            val fontPart = if (!fontToUse.isNullOrBlank()) {
+                                val escapedFont = fontToUse
+                                    .replace("\\", "\\\\")
+                                    .replace("'", "\\'")
+                                    .replace(":", "\\:")
+                                "fontfile='$escapedFont':"
                             } else {
-                                when (op.position) {
-                                    TextPosition.TOP_LEFT -> "x=24:y=24+$lineOffset"
-                                    TextPosition.TOP_CENTER, TextPosition.CENTER_TOP -> "x=(w-tw)/2:y=24+$lineOffset"
-                                    TextPosition.TOP_RIGHT -> "x=w-tw-24:y=24+$lineOffset"
-                                    TextPosition.CENTER_LEFT -> "x=24:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.CENTER -> "x=(w-tw)/2:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.CENTER_RIGHT -> "x=w-tw-24:y=(h-${totalBlockHeight})/2+$lineOffset"
-                                    TextPosition.BOTTOM_LEFT -> "x=24:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                    TextPosition.BOTTOM_CENTER, TextPosition.CENTER_BOTTOM -> "x=(w-tw)/2:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                    TextPosition.BOTTOM_RIGHT -> "x=w-tw-24:y=h-$marginY-$totalBlockHeight+$lineOffset"
-                                }
+                                ""
                             }
 
-                            val boxPart = ":box=1:boxcolor='0x00000080':boxborderw=$boxBorderW"
-                            val filterExpr = "drawtext=${fontPart}text='$escapedLine':fontcolor='white':fontsize=${scaledFontSize}:${posPart}${boxPart}$enablePart"
-                            
-                            val nextLabel = "[v$stageIndex]"
-                            stages.add("$currentLabel$filterExpr$nextLabel")
-                            currentLabel = nextLabel
-                            stageIndex++
+                            for ((lineIdx, lineText) in lines.withIndex()) {
+                                val escapedLine = lineText
+                                    .replace("\\", "\\\\")
+                                    .replace("'", "\\\\'")
+                                    .replace(":", "\\:")
+
+                                val lineOffset = lineIdx * lineSpacing
+
+                                val posPart = if (op.hasCustomPosition()) {
+                                    val startY = "(h*${op.relativeY})-${totalBlockHeight / 2}"
+                                    "x='(w*${op.relativeX})-(tw/2)':y='$startY+$lineOffset'"
+                                } else {
+                                    when (op.position) {
+                                        TextPosition.TOP_LEFT -> "x=24:y=24+$lineOffset"
+                                        TextPosition.TOP_CENTER, TextPosition.CENTER_TOP -> "x=(w-tw)/2:y=24+$lineOffset"
+                                        TextPosition.TOP_RIGHT -> "x=w-tw-24:y=24+$lineOffset"
+                                        TextPosition.CENTER_LEFT -> "x=24:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.CENTER -> "x=(w-tw)/2:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.CENTER_RIGHT -> "x=w-tw-24:y=(h-${totalBlockHeight})/2+$lineOffset"
+                                        TextPosition.BOTTOM_LEFT -> "x=24:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                        TextPosition.BOTTOM_CENTER, TextPosition.CENTER_BOTTOM -> "x=(w-tw)/2:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                        TextPosition.BOTTOM_RIGHT -> "x=w-tw-24:y=h-$marginY-$totalBlockHeight+$lineOffset"
+                                    }
+                                }
+
+                                val boxPart = ":box=1:boxcolor='0x00000080':boxborderw=$boxBorderW"
+                                val filterExpr = "drawtext=${fontPart}text='$escapedLine':fontcolor='white':fontsize=${scaledFontSize}:${posPart}${boxPart}$enablePart"
+
+                                val nextLabel = "[v$stageIndex]"
+                                stages.add("$currentLabel$filterExpr$nextLabel")
+                                currentLabel = nextLabel
+                                stageIndex++
+                            }
                         }
                     }
                 }
@@ -717,6 +731,10 @@ class VideoEditingViewModel : ViewModel() {
         val nonMergeOps = operations.filterNot { it is EditOperation.Merge }
         val trimOp = operations.filterIsInstance<EditOperation.Trim>().lastOrNull()
         val audioOps = operations.filterIsInstance<EditOperation.AddBackgroundAudio>()
+        val enhancedAudioBySource = operations
+            .filterIsInstance<EditOperation.EnhancedAudio>()
+            .filter { it.isEnabled }
+            .associateBy { it.sourceUri }
         val audioMuted = operations.any { it is EditOperation.MuteAudio }
         val videoOps = nonMergeOps.filter { it is EditOperation.Crop || it is EditOperation.AddText || it is EditOperation.AddImageOverlay || it is EditOperation.AddSubtitles }
         val imageOps = operations.filterIsInstance<EditOperation.AddImageOverlay>()
@@ -724,21 +742,74 @@ class VideoEditingViewModel : ViewModel() {
         // ── Unified Input Indexing ────────────────────────────────────────────
         val cmd = StringBuilder("-y") // Always overwrite output — prevents silent failure on retry
         var inputIndex = 0
+        val uriPathCache = mutableMapOf<Uri, String>()
 
         /** Resolve a URI to a real filesystem path FFmpeg can read.
-         *  content:// URIs are copied to cacheDir; file:// or plain paths are used directly. */
+         *  content:// URIs are copied to cacheDir ONCE per URI via uriPathCache so
+         *  multi-cut timelines sharing a source video never duplicate gigabytes on disk. */
         fun resolveUriToPath(uri: android.net.Uri): String? {
-            if (uri.scheme == "content" && context != null) {
-                return copyContentUriToTempFile(context, uri)
+            uriPathCache[uri]?.let { return it }
+            val resolved = if (uri.scheme == "content" && context != null) {
+                copyContentUriToTempFile(context, uri)
+            } else {
+                uri.path ?: uri.toString()
             }
-            return uri.path ?: uri.toString()
+            if (resolved != null) {
+                uriPathCache[uri] = resolved
+            }
+            return resolved
+        }
+
+        // Check if we can use the O(1)-RAM single-pass select/aselect fast path for high-cut-count
+        // same-source AI jump-cut timelines (prevents opening 30-100 simultaneous FFmpeg decoders).
+        val reverseOp = operations.filterIsInstance<EditOperation.ReverseMain>().lastOrNull()
+        val speedOp = operations.filterIsInstance<EditOperation.SpeedMain>().lastOrNull()
+        val finalProxyUri = reverseOp?.proxyUri ?: speedOp?.proxyUri
+        val hasActiveTransitions = operations.filterIsInstance<EditOperation.Transition>().any { it.type != "none" }
+        val hasPerClipVariations = operations.any {
+            (it is EditOperation.ColorFilter && it.index > 0) ||
+                (it is EditOperation.Adjust && it.index > 0) ||
+                (it is EditOperation.MuteClip && it.isMuted)
+        }
+        val useSinglePassSameSourceCut = mergeOp != null &&
+            !isMainImage &&
+            finalProxyUri == null &&
+            mergeOp.items.size >= 10 &&
+            !hasActiveTransitions &&
+            !hasPerClipVariations &&
+            mergeOp.items.all { item ->
+                item.uri == currentProject.sourceUri &&
+                    item.proxyUri == null &&
+                    !item.isImage &&
+                    !item.isReversed &&
+                    item.speed == 1.0f &&
+                    item.maskConfig.shape == EditOperation.MaskShape.NONE
+            }
+
+        if (useSinglePassSameSourceCut && mergeOp != null) {
+            return buildSinglePassJumpCutFFmpegCommand(
+                currentProject = currentProject,
+                sourceFilePath = sourceFilePath,
+                outputFilePath = outputFilePath,
+                fontFilePath = fontFilePath,
+                context = context,
+                density = density,
+                sourceVideoWidth = sourceVideoWidth,
+                sourceVideoHeight = sourceVideoHeight,
+                hasAudio = hasAudio,
+                trimOp = trimOp,
+                mergeOp = mergeOp,
+                videoOps = videoOps,
+                audioOps = audioOps,
+                imageOps = imageOps,
+                enhancedAudioOp = enhancedAudioBySource[currentProject.sourceUri],
+                audioMuted = audioMuted,
+                resolveUriToPath = ::resolveUriToPath
+            )
         }
 
         // 1. Source Video Input (Index 0)
         var outputDuration: Double? = null
-        val reverseOp = operations.filterIsInstance<EditOperation.ReverseMain>().lastOrNull()
-        val speedOp = operations.filterIsInstance<EditOperation.SpeedMain>().lastOrNull()
-        val finalProxyUri = reverseOp?.proxyUri ?: speedOp?.proxyUri
         
         if (finalProxyUri != null) {
             val proxyPath = resolveUriToPath(finalProxyUri) ?: finalProxyUri.toString()
@@ -847,6 +918,62 @@ class VideoEditingViewModel : ViewModel() {
             if (bgPath != null) {
                 cmd.append(" -loop 1 -i \"$bgPath\"")
                 bgImageIndex = inputIndex
+                inputIndex++
+            }
+        }
+
+        // 5b. CapCut-style WYSIWYG Caption PNG Concat Inputs
+        val captionInputIndices = mutableListOf<Pair<Int, EditOperation.AddSubtitles>>()
+        if (context != null) {
+            val subtitleOps = operations.filterIsInstance<EditOperation.AddSubtitles>()
+            for (subOp in subtitleOps) {
+                if (subOp.cues.isEmpty()) continue
+                val maxCueEndMs = subOp.cues.maxOfOrNull { it.endTimeMs } ?: 0L
+                val rendered = try {
+                    com.tharunbirla.librecuts.captions.CaptionTemplateRenderer.renderExportConcatSequence(
+                        cacheDir = context.cacheDir,
+                        subOp = subOp,
+                        videoWidth = sourceVideoWidth,
+                        videoHeight = sourceVideoHeight,
+                        totalDurationMs = maxCueEndMs
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "WYSIWYG caption render failed, falling back to drawtext: ${e.message}")
+                    null
+                }
+                if (rendered != null) {
+                    cmd.append(" -f concat -safe 0 -i \"${rendered.concatFile.absolutePath}\"")
+                    captionInputIndices.add(Pair(inputIndex, subOp))
+                    inputIndex++
+                }
+            }
+        }
+
+        // 6. Studio Enhanced Audio Inputs (1:1 source-aligned audio replacement)
+        val enhancedAudioInputBySegment = mutableMapOf<Int, Pair<Int, EditOperation.EnhancedAudio>>()
+        val mainEnhancedOp = enhancedAudioBySource[currentProject.sourceUri]
+        if (mainEnhancedOp != null && !audioMuted) {
+            val enhPath = resolveUriToPath(mainEnhancedOp.enhancedAudioUri)
+            if (enhPath != null) {
+                if (trimOp != null) {
+                    val startSecs = trimOp.startMs / 1000.0
+                    val duration = (trimOp.endMs - trimOp.startMs) / 1000.0
+                    cmd.append(" -ss $startSecs -t $duration -i \"$enhPath\"")
+                } else {
+                    cmd.append(" -i \"$enhPath\"")
+                }
+                enhancedAudioInputBySegment[0] = Pair(inputIndex, mainEnhancedOp)
+                inputIndex++
+            }
+        }
+        if (mergeOp != null && !audioMuted) {
+            for ((idx, item) in mergeOp.items.withIndex()) {
+                val enhOp = enhancedAudioBySource[item.uri] ?: continue
+                val enhPath = resolveUriToPath(enhOp.enhancedAudioUri) ?: continue
+                val startSecs = item.trimStartMs / 1000.0
+                val duration = (item.trimEndMs - item.trimStartMs) / 1000.0
+                cmd.append(" -ss $startSecs -t $duration -i \"$enhPath\"")
+                enhancedAudioInputBySegment[idx + 1] = Pair(inputIndex, enhOp)
                 inputIndex++
             }
         }
@@ -1024,8 +1151,28 @@ class VideoEditingViewModel : ViewModel() {
                 }
 
                 val isClipMuted = operations.filterIsInstance<EditOperation.MuteClip>().find { it.index == i }?.isMuted ?: false
-                if (hasAudioArray[i] && !isClipMuted) {
-                    filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
+                val enhPair = enhancedAudioInputBySegment[i]
+                val clipDurSec = durationsArray[i]
+                val microFadeEnabled = context?.getSharedPreferences("librecuts_ai_prefs", Context.MODE_PRIVATE)
+                    ?.getBoolean("micro_crossfade_enabled", true) ?: true
+                val microFadeFilter = if (microFadeEnabled && clipDurSec > 0.06) {
+                    val fadeOutStart = String.format(java.util.Locale.US, "%.4f", (clipDurSec - 0.012).coerceAtLeast(0.0))
+                    ",afade=t=in:st=0:d=0.012,afade=t=out:st=$fadeOutStart:d=0.012"
+                } else ""
+
+                if (enhPair != null && !isClipMuted) {
+                    val (enhIdx, enhOp) = enhPair
+                    if (enhOp.wetDryMix >= 0.99f || !hasAudioArray[i]) {
+                        filterParts.add("[$enhIdx:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo$microFadeFilter[anorm$i]")
+                    } else {
+                        val wet = String.format(java.util.Locale.US, "%.2f", enhOp.wetDryMix)
+                        val dry = String.format(java.util.Locale.US, "%.2f", 1f - enhOp.wetDryMix)
+                        filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,volume=$dry[adry$i]")
+                        filterParts.add("[$enhIdx:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,volume=$wet[awet$i]")
+                        filterParts.add("[adry$i][awet$i]amix=inputs=2:duration=longest:normalize=0$microFadeFilter[anorm$i]")
+                    }
+                } else if (hasAudioArray[i] && !isClipMuted) {
+                    filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo$microFadeFilter[anorm$i]")
                 } else {
                     val d = durationsArray[i]
                     filterParts.add("anullsrc=r=44100:cl=stereo,atrim=duration=$d,asetpts=PTS-STARTPTS[anorm$i]")
@@ -1165,6 +1312,7 @@ class VideoEditingViewModel : ViewModel() {
                 fontFilePath = fontFilePath,
                 inputLabel = currentVideoLabel,
                 imageInputIndices = imageInputIndices,
+                captionInputIndices = captionInputIndices,
                 density = density,
                 sourceVideoHeight = sourceVideoHeight
             )
@@ -1386,6 +1534,7 @@ class VideoEditingViewModel : ViewModel() {
             fontFilePath = fontFilePath,
             inputLabel = currentInputVideoLabel,
             imageInputIndices = imageInputIndices,
+            captionInputIndices = captionInputIndices,
             density = density,
             sourceVideoHeight = sourceVideoHeight
         )
@@ -1395,6 +1544,27 @@ class VideoEditingViewModel : ViewModel() {
         var finalAudioLabel: String? = null
         val mainVideoMuted = operations.filterIsInstance<EditOperation.MuteClip>().find { it.index == 0 }?.isMuted ?: false
         val effectiveAudioMuted = audioMuted || (mainVideoMuted && audioInputIndices.isEmpty())
+        val mainEnhPair = enhancedAudioInputBySegment[0]
+
+        // Resolve base main audio label (original [0:a] vs Studio Enhanced Audio)
+        var resolvedBaseAudioLabel = "[0:a]"
+        if (!effectiveAudioMuted && mainEnhPair != null && !mainVideoMuted) {
+            val (enhIdx, enhOp) = mainEnhPair
+            if (enhOp.wetDryMix >= 0.99f || !hasAudio) {
+                filterComplexParts.add("[$enhIdx:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[enh_main_a]")
+                resolvedBaseAudioLabel = "[enh_main_a]"
+            } else {
+                val wet = String.format(java.util.Locale.US, "%.2f", enhOp.wetDryMix)
+                val dry = String.format(java.util.Locale.US, "%.2f", 1f - enhOp.wetDryMix)
+                filterComplexParts.add("[0:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,volume=$dry[dry_main_a]")
+                filterComplexParts.add("[$enhIdx:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,volume=$wet[wet_main_a]")
+                filterComplexParts.add("[dry_main_a][wet_main_a]amix=inputs=2:duration=longest:normalize=0[enh_main_a]")
+                resolvedBaseAudioLabel = "[enh_main_a]"
+            }
+            if (audioInputIndices.isEmpty()) {
+                finalAudioLabel = resolvedBaseAudioLabel
+            }
+        }
 
         if (effectiveAudioMuted) {
             // No audio output — will use -an flag
@@ -1458,9 +1628,9 @@ class VideoEditingViewModel : ViewModel() {
                 }
             }
 
-            // Mix original audio with all background tracks
-            if (hasAudio && !mainVideoMuted && !audioInputIndices.any { it.second.removeOriginalAudio }) {
-                var mainAudioRef = "[0:a]"
+            // Mix original (or Studio Enhanced) audio with all background tracks
+            if ((hasAudio || mainEnhPair != null) && !mainVideoMuted && !audioInputIndices.any { it.second.removeOriginalAudio }) {
+                var mainAudioRef = resolvedBaseAudioLabel
                 val duckingCount = audioInputIndices.count { it.second.ducking }
                 
                 if (duckingCount > 0) {
@@ -1582,6 +1752,240 @@ class VideoEditingViewModel : ViewModel() {
         val finalCommand = cmd.toString()
         Log.d(TAG, "Built command: $finalCommand")
         return finalCommand
+    }
+
+    /**
+     * O(1)-RAM single-pass FFmpeg command builder for same-source multi-cut timelines
+     * (e.g. AI rough cuts producing 10-100+ segments from one video).
+     * Avoids opening N simultaneous decoders by normalizing to CFR and applying select/aselect.
+     */
+    private fun buildSinglePassJumpCutFFmpegCommand(
+        currentProject: VideoProject,
+        sourceFilePath: String,
+        outputFilePath: String,
+        fontFilePath: String?,
+        context: Context?,
+        density: Float,
+        sourceVideoWidth: Int,
+        sourceVideoHeight: Int,
+        hasAudio: Boolean,
+        trimOp: EditOperation.Trim?,
+        mergeOp: EditOperation.Merge,
+        videoOps: List<EditOperation>,
+        audioOps: List<EditOperation.AddBackgroundAudio>,
+        imageOps: List<EditOperation.AddImageOverlay>,
+        enhancedAudioOp: EditOperation.EnhancedAudio?,
+        audioMuted: Boolean,
+        resolveUriToPath: (Uri) -> String?
+    ): String {
+        val cmd = StringBuilder("-y")
+        var inputIndex = 0
+
+        // Input 0: Single source video decoder
+        cmd.append(" -i \"$sourceFilePath\"")
+        inputIndex++
+
+        // Optional Studio Enhanced Audio input (1:1 aligned to source video)
+        var enhancedAudioIdx = -1
+        if (enhancedAudioOp != null && !audioMuted) {
+            val enhPath = resolveUriToPath(enhancedAudioOp.enhancedAudioUri)
+            if (enhPath != null) {
+                cmd.append(" -i \"$enhPath\"")
+                enhancedAudioIdx = inputIndex
+                inputIndex++
+            }
+        }
+
+        // Background audio inputs
+        val audioInputIndices = mutableListOf<Pair<Int, EditOperation.AddBackgroundAudio>>()
+        for (audioOp in audioOps) {
+            val audioPath = resolveUriToPath(audioOp.audioUri) ?: continue
+            cmd.append(" -i \"$audioPath\"")
+            audioInputIndices.add(Pair(inputIndex, audioOp))
+            inputIndex++
+        }
+
+        // Image overlay inputs
+        val imageInputIndices = mutableListOf<Pair<Int, EditOperation.AddImageOverlay>>()
+        for (imageOp in imageOps) {
+            val imagePath = resolveUriToPath(imageOp.imageUri) ?: continue
+            val isGif = imagePath.endsWith(".gif", ignoreCase = true)
+            val isVideo = imagePath.endsWith(".mp4", ignoreCase = true) ||
+                imagePath.endsWith(".mkv", ignoreCase = true) ||
+                imagePath.endsWith(".mov", ignoreCase = true) ||
+                imagePath.endsWith(".3gp", ignoreCase = true)
+            if ((isGif || isVideo) && imageOp.isLooping) {
+                cmd.append(" -stream_loop -1 -i \"$imagePath\"")
+            } else {
+                cmd.append(" -i \"$imagePath\"")
+            }
+            imageInputIndices.add(Pair(inputIndex, imageOp))
+            inputIndex++
+        }
+
+        // WYSIWYG Caption PNG Concat Inputs
+        val captionInputIndices = mutableListOf<Pair<Int, EditOperation.AddSubtitles>>()
+        if (context != null) {
+            for (subOp in videoOps.filterIsInstance<EditOperation.AddSubtitles>()) {
+                if (subOp.cues.isEmpty()) continue
+                val maxCueEndMs = subOp.cues.maxOfOrNull { it.endTimeMs } ?: 0L
+                val rendered = try {
+                    com.tharunbirla.librecuts.captions.CaptionTemplateRenderer.renderExportConcatSequence(
+                        cacheDir = context.cacheDir,
+                        subOp = subOp,
+                        videoWidth = sourceVideoWidth,
+                        videoHeight = sourceVideoHeight,
+                        totalDurationMs = maxCueEndMs
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "WYSIWYG caption render failed in jump-cut export: ${e.message}")
+                    null
+                }
+                if (rendered != null) {
+                    cmd.append(" -f concat -safe 0 -i \"${rendered.concatFile.absolutePath}\"")
+                    captionInputIndices.add(Pair(inputIndex, subOp))
+                    inputIndex++
+                }
+            }
+        }
+
+        // Collect all kept source-time intervals in sequence order
+        val segments = mutableListOf<Pair<Double, Double>>()
+        if (trimOp != null) {
+            segments.add(Pair(trimOp.startMs / 1000.0, trimOp.endMs / 1000.0))
+        }
+        for (item in mergeOp.items) {
+            if (item.trimEndMs > item.trimStartMs) {
+                segments.add(Pair(item.trimStartMs / 1000.0, item.trimEndMs / 1000.0))
+            }
+        }
+        val totalOutputDurSec = segments.sumOf { (it.second - it.first).coerceAtLeast(0.0) }
+        val exportFps = _exportFps.value.coerceAtLeast(15)
+
+        val selectExpr = segments.joinToString("+") { (s, e) ->
+            String.format(java.util.Locale.US, "between(t\\,%.4f\\,%.4f)", s, e)
+        }
+
+        val filterParts = mutableListOf<String>()
+        val colorFilterOp = currentProject.operations.filterIsInstance<EditOperation.ColorFilter>().find { it.index == 0 }
+        val adjustOp = currentProject.operations.filterIsInstance<EditOperation.Adjust>().find { it.index == 0 }
+        val isMirrored = currentProject.operations.any { it is EditOperation.MirrorMain && it.isMirrored }
+
+        val preVideo = mutableListOf("fps=$exportFps", "select='$selectExpr'", "setpts=N/$exportFps/TB")
+        colorFilterOp?.let { getFFmpegFilterForName(it.filterName)?.let { f -> preVideo.add(f) } }
+        adjustOp?.let { getFFmpegFilterForAdjust(it)?.let { f -> preVideo.add(f) } }
+        if (isMirrored) preVideo.add("hflip")
+
+        filterParts.add("[0:v]${preVideo.joinToString(",")}[jumpv]")
+
+        val (videoStages, postOverlayVideoLabel) = buildVideoFilterStages(
+            operations = videoOps,
+            fontFilePath = fontFilePath,
+            inputLabel = "[jumpv]",
+            imageInputIndices = imageInputIndices,
+            captionInputIndices = captionInputIndices,
+            density = density,
+            sourceVideoHeight = sourceVideoHeight
+        )
+        filterParts.addAll(videoStages)
+        val finalVideoLabel = "[fmtv]"
+        filterParts.add("${postOverlayVideoLabel}scale=-2:${_exportResolution.value},fps=$exportFps,format=yuv420p$finalVideoLabel")
+
+        var currentAudioLabel: String? = null
+        if (!audioMuted) {
+            val baseAudioStream = if (enhancedAudioIdx != -1) {
+                if (enhancedAudioOp != null && enhancedAudioOp.wetDryMix < 0.99f && hasAudio) {
+                    val wet = String.format(java.util.Locale.US, "%.2f", enhancedAudioOp.wetDryMix)
+                    val dry = String.format(java.util.Locale.US, "%.2f", 1f - enhancedAudioOp.wetDryMix)
+                    filterParts.add("[0:a]aformat=sample_rates=44100:channel_layouts=stereo,aselect='$selectExpr',asetpts=N/44100/TB,volume=$dry[jadry]")
+                    filterParts.add("[$enhancedAudioIdx:a]aformat=sample_rates=44100:channel_layouts=stereo,aselect='$selectExpr',asetpts=N/44100/TB,volume=$wet[jawet]")
+                    filterParts.add("[jadry][jawet]amix=inputs=2:duration=longest:normalize=0[jumpa]")
+                    "[jumpa]"
+                } else {
+                    filterParts.add("[$enhancedAudioIdx:a]aformat=sample_rates=44100:channel_layouts=stereo,aselect='$selectExpr',asetpts=N/44100/TB[jumpa]")
+                    "[jumpa]"
+                }
+            } else if (hasAudio) {
+                filterParts.add("[0:a]aformat=sample_rates=44100:channel_layouts=stereo,aselect='$selectExpr',asetpts=N/44100/TB[jumpa]")
+                "[jumpa]"
+            } else {
+                null
+            }
+
+            if (audioInputIndices.isNotEmpty()) {
+                val mixLabels = mutableListOf<String>()
+                if (baseAudioStream != null && !audioInputIndices.any { it.second.removeOriginalAudio }) {
+                    mixLabels.add(baseAudioStream)
+                } else if (baseAudioStream != null) {
+                    filterParts.add("${baseAudioStream}anullsink")
+                }
+                for ((idx, pair) in audioInputIndices.withIndex()) {
+                    val (bgIdx, op) = pair
+                    val filters = mutableListOf("aformat=sample_rates=44100:channel_layouts=stereo")
+                    val delayMs = (op.startTimeMs ?: 0L).coerceAtLeast(0L)
+                    if (delayMs > 0L) filters.add("adelay=$delayMs|$delayMs")
+                    if (op.volume != 1.0f) filters.add("volume=${op.volume}")
+                    filterParts.add("[$bgIdx:a]${filters.joinToString(",")}[jbg$idx]")
+                    mixLabels.add("[jbg$idx]")
+                }
+                if (mixLabels.size == 1) {
+                    currentAudioLabel = mixLabels[0]
+                } else if (mixLabels.size > 1) {
+                    filterParts.add("${mixLabels.joinToString("")}amix=inputs=${mixLabels.size}:duration=longest[jouta]")
+                    currentAudioLabel = "[jouta]"
+                }
+            } else {
+                currentAudioLabel = baseAudioStream
+            }
+        }
+
+        if (_exportAudioOnly.value) {
+            filterParts.add("${finalVideoLabel}nullsink")
+        }
+
+        cmd.append(" -filter_complex \"${filterParts.joinToString(";")}\"")
+        if (_exportAudioOnly.value) {
+            if (currentAudioLabel != null) {
+                cmd.append(" -map \"$currentAudioLabel\" -c:a libmp3lame -b:a 192k")
+            } else {
+                cmd.append(" -an")
+            }
+        } else {
+            cmd.append(" -map \"$finalVideoLabel\"")
+            if (currentAudioLabel != null) {
+                cmd.append(" -map \"$currentAudioLabel\"")
+            } else {
+                cmd.append(" -an")
+            }
+            val bitrate = when (_exportResolution.value) {
+                2160 -> "30M"
+                1440 -> "16M"
+                1080 -> "8M"
+                720 -> "5M"
+                480 -> "2M"
+                else -> "1M"
+            }
+            val defaultEncoder = context?.getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
+                ?.getString("default_encoder", "hardware") ?: "hardware"
+            val videoCodec = if (defaultEncoder == "software") {
+                "-c:v libx264 -pix_fmt yuv420p"
+            } else {
+                "-c:v h264_mediacodec -pix_fmt yuv420p -b:v $bitrate"
+            }
+            cmd.append(" $videoCodec")
+            if (currentAudioLabel != null) {
+                cmd.append(" -c:a aac")
+            }
+        }
+
+        if (totalOutputDurSec > 0.0) {
+            cmd.append(String.format(java.util.Locale.US, " -t %.3f", totalOutputDurSec))
+        }
+        cmd.append(" \"$outputFilePath\"")
+
+        val finalCmd = cmd.toString()
+        Log.d(TAG, "Built single-pass AI jump-cut command (${segments.size} segments): $finalCmd")
+        return finalCmd
     }
 
     /**

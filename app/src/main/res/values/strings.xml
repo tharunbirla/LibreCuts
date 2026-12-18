@@ -176,4 +176,22 @@
     <string name="str_haptic_feedback">Haptic Feedback</string>
     <string name="str_haptic_enabled_desc">Enabled (In-app vibrations active)</string>
     <string name="str_haptic_disabled_desc">Disabled (In-app vibrations muted)</string>
+
+    <!-- AI Assistant & Studio Audio -->
+    <string name="str_ai_edit">AI Edit</string>
+    <string name="str_ai_assistant_settings">AI Assistant &amp; Studio Audio</string>
+    <string name="str_ai_gemini_key">Gemini API Key (BYOK)</string>
+    <string name="str_ai_gemini_model">Gemini Model</string>
+    <string name="str_ai_studio_enhancer">Studio Audio Enhancer</string>
+    <string name="str_ai_micro_crossfade">Cut Audio Micro-Fade</string>
+    <string name="str_ai_micro_crossfade_on">Enabled (12ms anti-click fade on cuts)</string>
+    <string name="str_ai_micro_crossfade_off">Disabled (Hard audio cuts)</string>
+    <string name="str_ai_not_configured">Not configured (Offline silence removal still works)</string>
+    <string name="str_ai_configured">Configured</string>
+    <string name="str_ai_studio_sound">Studio Sound</string>
+    <string name="str_ai_transcript">Transcript</string>
+    <string name="str_ai_timeline">Timeline</string>
+    <string name="str_ai_apply_timeline">Apply to Timeline</string>
+    <string name="str_ai_captions">Captions</string>
+    <string name="str_ai_prompt_hint">Ask AI to edit (e.g. cut intro, 60s highlight, add captions)…</string>
 </resources>

@@ -235,6 +235,36 @@ class MainActivity : AppCompatActivity() {
             showEncoderDialog()
         }
 
+        // Initialize AI Assistant & Studio Audio settings
+        val aiConfigStore = com.tharunbirla.librecuts.ai.config.AiConfigStore(this)
+        updateAiSettingsUI(aiConfigStore)
+
+        binding.btnConfigureGeminiKey.setBounceClickListener {
+            com.tharunbirla.librecuts.ai.ui.AiSettingsDialogHelper.showAiProviderPickerDialog(
+                context = this,
+                scope = lifecycleScope,
+                configStore = aiConfigStore
+            ) { updateAiSettingsUI(aiConfigStore) }
+        }
+        binding.btnConfigureGeminiModel.setBounceClickListener {
+            com.tharunbirla.librecuts.ai.ui.AiSettingsDialogHelper.showSttProviderDialog(
+                context = this,
+                scope = lifecycleScope,
+                configStore = aiConfigStore
+            ) { updateAiSettingsUI(aiConfigStore) }
+        }
+        binding.btnConfigureStudioEnhancer.setBounceClickListener {
+            com.tharunbirla.librecuts.ai.ui.AiSettingsDialogHelper.showStudioEnhancerDialog(
+                context = this,
+                scope = lifecycleScope,
+                configStore = aiConfigStore
+            ) { updateAiSettingsUI(aiConfigStore) }
+        }
+        binding.btnToggleMicroCrossfade.setBounceClickListener {
+            aiConfigStore.microCrossfadeEnabled = !aiConfigStore.microCrossfadeEnabled
+            updateAiSettingsUI(aiConfigStore)
+        }
+
         // Set dynamic About version tag
         try {
             val pInfo = packageManager.getPackageInfo(packageName, 0)
@@ -262,6 +292,8 @@ class MainActivity : AppCompatActivity() {
         if (isFirstLaunch) {
             showOnboardingDialog(prefs)
         }
+
+        refreshDraftsList()
 
         // Handle shared/intent videos
         handleIntent(intent)
@@ -386,6 +418,129 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshDraftsList()
+    }
+
+    private fun refreshDraftsList() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val drafts = com.tharunbirla.librecuts.utils.DraftManager.listDrafts(this@MainActivity)
+            withContext(Dispatchers.Main) {
+                binding.layoutDraftsList.removeAllViews()
+                binding.layoutDraftsSection.visibility = View.VISIBLE
+                if (drafts.isEmpty()) {
+                    binding.tvDraftsEmpty.visibility = View.VISIBLE
+                    return@withContext
+                }
+                binding.tvDraftsEmpty.visibility = View.GONE
+                drafts.forEachIndexed { idx, draft ->
+                    val row = layoutInflater.inflate(R.layout.item_draft_project, binding.layoutDraftsList, false)
+                    val ivThumb = row.findViewById<android.widget.ImageView>(R.id.ivDraftThumb)
+                    val tvTitle = row.findViewById<TextView>(R.id.tvDraftTitle)
+                    val tvMeta = row.findViewById<TextView>(R.id.tvDraftMeta)
+                    val btnMore = row.findViewById<android.widget.ImageButton>(R.id.btnDraftMore)
+
+                    tvTitle.text = draft.title
+                    tvMeta.text = formatDraftMeta(draft)
+
+                    if (!draft.thumbnailPath.isNullOrBlank()) {
+                        val f = java.io.File(draft.thumbnailPath)
+                        if (f.exists()) {
+                            val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+                            if (bmp != null) ivThumb.setImageBitmap(bmp)
+                        }
+                    }
+
+                    row.setOnClickListener { openDraft(draft) }
+                    btnMore.setOnClickListener { showDraftOptionsDialog(draft) }
+                    binding.layoutDraftsList.addView(row)
+
+                    if (idx < drafts.lastIndex) {
+                        val divider = View(this@MainActivity).apply {
+                            layoutParams = android.widget.LinearLayout.LayoutParams(
+                                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                                (1 * resources.displayMetrics.density).toInt()
+                            )
+                            setBackgroundColor(getColor(R.color.outlineVariant))
+                        }
+                        binding.layoutDraftsList.addView(divider)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openDraft(draft: com.tharunbirla.librecuts.utils.DraftMeta) {
+        val projectFile = com.tharunbirla.librecuts.utils.DraftManager.getDraftProjectFile(this, draft.draftId)
+        if (!projectFile.exists()) {
+            showToast("Draft file missing")
+            refreshDraftsList()
+            return
+        }
+        val intent = Intent(this, VideoEditingActivity::class.java).apply {
+            putExtra("PROJECT_URI", Uri.fromFile(projectFile))
+            putExtra("DRAFT_ID", draft.draftId)
+            putExtra("DRAFT_TITLE", draft.title)
+        }
+        startActivity(intent)
+    }
+
+    private fun showDraftOptionsDialog(draft: com.tharunbirla.librecuts.utils.DraftMeta) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(draft.title)
+            .setItems(arrayOf("Rename", "Delete")) { _, which ->
+                when (which) {
+                    0 -> {
+                        val input = android.widget.EditText(this).apply {
+                            setText(draft.title)
+                            setSelection(text.length)
+                        }
+                        val pad = (20 * resources.displayMetrics.density).toInt()
+                        val box = android.widget.LinearLayout(this).apply {
+                            orientation = android.widget.LinearLayout.VERTICAL
+                            setPadding(pad, pad / 2, pad, 0)
+                            addView(input)
+                        }
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Rename Project")
+                            .setView(box)
+                            .setPositiveButton("Save") { _, _ ->
+                                com.tharunbirla.librecuts.utils.DraftManager.renameDraft(
+                                    this, draft.draftId, input.text.toString()
+                                )
+                                refreshDraftsList()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    1 -> {
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Delete Project?")
+                            .setMessage("Delete \"${draft.title}\" from drafts? Your original video file is not affected.")
+                            .setPositiveButton("Delete") { _, _ ->
+                                com.tharunbirla.librecuts.utils.DraftManager.deleteDraft(this, draft.draftId)
+                                refreshDraftsList()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun formatDraftMeta(draft: com.tharunbirla.librecuts.utils.DraftMeta): String {
+        val durSec = (draft.durationMs / 1000L).coerceAtLeast(0L)
+        val durStr = String.format(java.util.Locale.US, "%d:%02d", durSec / 60L, durSec % 60L)
+        val relTime = android.text.format.DateUtils.getRelativeTimeSpanString(
+            draft.lastModifiedAt,
+            System.currentTimeMillis(),
+            android.text.format.DateUtils.MINUTE_IN_MILLIS
+        )
+        return "$durStr • ${draft.editCount} edits • $relTime"
+    }
+
     private fun updateEncoderUI() {
         val prefs = getSharedPreferences("librecuts_prefs", MODE_PRIVATE)
         val defaultEncoder = prefs.getString("default_encoder", "hardware") ?: "hardware"
@@ -393,6 +548,31 @@ class MainActivity : AppCompatActivity() {
             binding.tvCurrentDefaultEncoder.text = getString(R.string.str_encoder_software)
         } else {
             binding.tvCurrentDefaultEncoder.text = getString(R.string.str_encoder_hardware)
+        }
+    }
+
+    private fun updateAiSettingsUI(configStore: com.tharunbirla.librecuts.ai.config.AiConfigStore) {
+        binding.tvCurrentGeminiKeyStatus.text = if (configStore.hasAiConfigured()) {
+            "${configStore.aiProviderPreset.displayName} • ${configStore.aiModel}"
+        } else {
+            "${configStore.aiProviderPreset.displayName} (${getString(R.string.str_ai_not_configured)})"
+        }
+        binding.tvCurrentGeminiModel.text = if (configStore.sttProviderPreset == com.tharunbirla.librecuts.ai.config.SttProviderPreset.AUTO) {
+            "Auto (${configStore.aiProviderPreset.displayName})"
+        } else {
+            "${configStore.sttProviderPreset.displayName} • ${configStore.sttModel}"
+        }
+        binding.tvCurrentStudioEnhancer.text = when {
+            configStore.audioEnhancerProvider == com.tharunbirla.librecuts.ai.config.AiConfigStore.PROVIDER_CLEANVOICE && configStore.cleanvoiceApiKey.isNotBlank() ->
+                "Cleanvoice Studio Sound (${getString(R.string.str_ai_configured)})"
+            configStore.audioEnhancerProvider == com.tharunbirla.librecuts.ai.config.AiConfigStore.PROVIDER_CUSTOM_GPU && configStore.customEnhancerUrl.isNotBlank() ->
+                "Custom GPU (${configStore.customEnhancerUrl})"
+            else -> getString(R.string.str_ai_not_configured)
+        }
+        binding.tvCurrentMicroCrossfade.text = if (configStore.microCrossfadeEnabled) {
+            getString(R.string.str_ai_micro_crossfade_on)
+        } else {
+            getString(R.string.str_ai_micro_crossfade_off)
         }
     }
 

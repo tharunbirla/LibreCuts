@@ -20,7 +20,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
-    <!-- Remove network permission injected by ExoPlayer dependency -->
+    <!-- Opt-in network access used strictly for user-configured BYOK AI APIs (Gemini / Cleanvoice / Custom GPU) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Remove network state permission injected by ExoPlayer dependency -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <application
