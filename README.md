@@ -56,6 +56,7 @@ Help resist this gatekeeping and support the movement at [keepandroidopen.org](h
 - **Subtitles (Captions)** - Import custom `.srt` subtitle files with a dedicated toolbar slider for resizing and fully interactive touch-based positioning directly on the video preview.
 - **Layer Management** - Easily reorder overlay layers to control what renders on top.
 - **Audio** - Manage soundtracks effortlessly by importing custom music or audio tracks, recording voice overs, applying audio ducking and fades, amplifying volume up to 200%, and muting original audio.
+- **Volume** - Set the volume of each video clip from 0% to 200%, and adjust the overall volume of the whole project before exporting.
 - **Audio Export** - Export your project's entire audio mix as a standalone MP3 file.
 - **Snapshots** - Capture and save high-quality frame grabs (snapshots) directly from the video editor.
 - **Crop** - Adjust the aspect ratio of a video with custom cropping support.

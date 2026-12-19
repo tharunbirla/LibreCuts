@@ -180,6 +180,55 @@
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/str_overall_volume"
+            android:textColor="@color/textColor"
+            android:textSize="14sp"
+            android:fontFamily="sans-serif-medium"
+            android:alpha="0.7"
+            android:layout_marginBottom="8dp"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_volume_up_24"
+                app:tint="@color/iconSecondary" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/sliderMasterVolume"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:valueFrom="0.0"
+                android:valueTo="2.0"
+                android:value="1.0"
+                android:stepSize="0.05"
+                app:labelBehavior="gone"
+                app:thumbColor="@color/colorPrimary"
+                app:tickVisible="false"
+                app:trackColorActive="@color/colorPrimary" />
+
+            <TextView
+                android:id="@+id/tvMasterVolumeValue"
+                android:layout_width="48dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="@string/str_100"
+                android:textColor="@color/textColor"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/switchAudioOnly"
             android:layout_width="match_parent"

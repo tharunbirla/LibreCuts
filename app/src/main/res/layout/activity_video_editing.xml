@@ -596,6 +596,15 @@
             android:layout_marginTop="8dp"
             android:visibility="gone" />
 
+        <!-- Clip Volume Toolbar (inline mode, hidden by default) -->
+        <include
+            android:id="@+id/volumeEditingToolbar"
+            layout="@layout/volume_editing_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
+
         <!-- Subtitles Editing Toolbar (inline mode, hidden by default) -->
         <include
             android:id="@+id/subtitlesEditingToolbar"

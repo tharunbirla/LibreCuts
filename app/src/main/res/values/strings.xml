@@ -35,6 +35,9 @@
     <string name="str_apply_to_all">Apply to All</string>
     <string name="str_aa">Aa</string>
     <string name="str_mute">Mute</string>
+    <string name="str_volume">Volume</string>
+    <string name="str_clip_volume">Clip Volume</string>
+    <string name="str_overall_volume">Overall Volume</string>
     <string name="str_filters">Filters</string>
     <string name="str_speed">Speed</string>
     <string name="str_extract">Extract</string>

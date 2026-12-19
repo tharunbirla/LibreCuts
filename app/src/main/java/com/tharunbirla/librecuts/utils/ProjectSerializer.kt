@@ -3,6 +3,7 @@ package com.tharunbirla.librecuts.utils
 import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
@@ -49,7 +50,7 @@ object ProjectSerializer {
             var opTypeStr = jsonObject.get("operationType")?.asString
             if (opTypeStr == null) {
                 val typeVal = jsonObject.get("type")?.asString
-                val validClasses = setOf("Trim", "SpeedMain", "ReverseMain", "MirrorMain", "Crop", "AddText", "Merge", "MaskMain", "MuteAudio", "Transition", "MuteClip", "ColorFilter", "AddBackgroundAudio", "AddImageOverlay", "AddSubtitles", "Adjust", "CanvasBackground")
+                val validClasses = setOf("Trim", "SpeedMain", "ReverseMain", "MirrorMain", "VolumeMain", "Crop", "AddText", "Merge", "MaskMain", "MuteAudio", "MasterVolume", "Transition", "MuteClip", "ColorFilter", "AddBackgroundAudio", "AddImageOverlay", "AddSubtitles", "Adjust", "CanvasBackground")
                 
                 if (typeVal != null && validClasses.contains(typeVal)) {
                     opTypeStr = typeVal
@@ -80,6 +81,14 @@ object ProjectSerializer {
                 } else if (!jsonObject.has("backgroundType")) {
                      jsonObject.addProperty("backgroundType", "COLOR")
                 }
+            } else if (type == "Merge") {
+                // Projects saved before clip volume existed have no "volume" on their items.
+                // Gson would leave the field at 0 (silent) instead of the Kotlin default.
+                (jsonObject.get("items") as? JsonArray)?.forEach { item ->
+                    if (item is JsonObject && !item.has("volume")) {
+                        item.addProperty("volume", 1.0f)
+                    }
+                }
             }
             
             val clazz = when (type) {
@@ -87,11 +96,13 @@ object ProjectSerializer {
                 "SpeedMain" -> EditOperation.SpeedMain::class.java
                 "ReverseMain" -> EditOperation.ReverseMain::class.java
                 "MirrorMain" -> EditOperation.MirrorMain::class.java
+                "VolumeMain" -> EditOperation.VolumeMain::class.java
                 "Crop" -> EditOperation.Crop::class.java
                 "AddText" -> EditOperation.AddText::class.java
                 "Merge" -> EditOperation.Merge::class.java
                 "MaskMain" -> EditOperation.MaskMain::class.java
                 "MuteAudio" -> EditOperation.MuteAudio::class.java
+                "MasterVolume" -> EditOperation.MasterVolume::class.java
                 "Transition" -> EditOperation.Transition::class.java
                 "MuteClip" -> EditOperation.MuteClip::class.java
                 "ColorFilter" -> EditOperation.ColorFilter::class.java

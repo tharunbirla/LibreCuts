@@ -4,6 +4,7 @@ import android.net.Uri
 import com.tharunbirla.librecuts.models.EditOperation
 import com.tharunbirla.librecuts.models.TextPosition
 import com.tharunbirla.librecuts.commands.*
+import com.tharunbirla.librecuts.models.clipVolume
 import com.tharunbirla.librecuts.models.id
 
 fun VideoEditingViewModel.updateMainVideoTrim(startMs: Long, endMs: Long) {
@@ -164,6 +165,49 @@ fun VideoEditingViewModel.toggleMuteClip(index: Int) {
     })
 }
 
+/**
+ * Set the volume of a clip's own audio. Index 0 is the main video, index 1+ are merge items.
+ */
+fun VideoEditingViewModel.setClipVolume(index: Int, rawVolume: Float) {
+    val volume = rawVolume.coerceIn(0f, 2f)
+    executeCommand(MutateListCommand("Clip Volume") { ops ->
+        val newOps = ops.toMutableList()
+        if (index == 0) {
+            newOps.removeAll { it is EditOperation.VolumeMain }
+            if (volume != 1.0f) {
+                newOps.add(EditOperation.VolumeMain(volume))
+            }
+        } else {
+            val mergeIdx = newOps.indexOfFirst { it is EditOperation.Merge }
+            if (mergeIdx != -1) {
+                val mergeOp = newOps[mergeIdx] as EditOperation.Merge
+                val items = mergeOp.items.toMutableList()
+                val targetIndex = index - 1
+                if (targetIndex >= 0 && targetIndex < items.size) {
+                    items[targetIndex] = items[targetIndex].copy(volume = volume)
+                    newOps[mergeIdx] = mergeOp.copy(items = items)
+                }
+            }
+        }
+        newOps
+    })
+}
+
+/**
+ * Set the volume of the final audio mix.
+ */
+fun VideoEditingViewModel.setMasterVolume(rawVolume: Float) {
+    val volume = rawVolume.coerceIn(0f, 2f)
+    executeCommand(MutateListCommand("Overall Volume") { ops ->
+        val newOps = ops.toMutableList()
+        newOps.removeAll { it is EditOperation.MasterVolume }
+        if (volume != 1.0f) {
+            newOps.add(EditOperation.MasterVolume(volume))
+        }
+        newOps
+    })
+}
+
 fun VideoEditingViewModel.setColorFilter(index: Int, filterName: String) {
     executeCommand(MutateListCommand("Color Filter") { ops ->
         val existingIdx = ops.indexOfFirst { it is EditOperation.ColorFilter && it.index == index }
@@ -273,7 +317,7 @@ fun VideoEditingViewModel.splitVideoSegment(index: Int, localSplitTimeMs: Long, 
             val proxyUri = reverseOp?.proxyUri ?: speedOp?.proxyUri
             
             val mergeIdx = newOps.indexOfFirst { it is EditOperation.Merge }
-            val newItem = EditOperation.MergeItem(sourceUri, sourceDuration, trimStartMs = localSplitTimeMs, trimEndMs = oldEndMs, speed = speed, isReversed = isReversed, isMirrored = isMirrored, maskConfig = maskConfig, proxyUri = proxyUri)
+            val newItem = EditOperation.MergeItem(sourceUri, sourceDuration, trimStartMs = localSplitTimeMs, trimEndMs = oldEndMs, speed = speed, isReversed = isReversed, isMirrored = isMirrored, maskConfig = maskConfig, proxyUri = proxyUri, volume = newOps.clipVolume(0))
             if (mergeIdx != -1) {
                 val mergeOp = newOps[mergeIdx] as EditOperation.Merge
                 val items = mergeOp.items.toMutableList()
@@ -314,7 +358,7 @@ fun VideoEditingViewModel.deleteSequenceSegment(index: Int) {
                     val promotedItem = items.removeAt(0)
                     newSourceUri = promotedItem.uri
                     
-                    ops.removeAll { it is EditOperation.Trim || it is EditOperation.SpeedMain || it is EditOperation.ReverseMain || it is EditOperation.MirrorMain || it is EditOperation.MaskMain }
+                    ops.removeAll { it is EditOperation.Trim || it is EditOperation.SpeedMain || it is EditOperation.ReverseMain || it is EditOperation.MirrorMain || it is EditOperation.MaskMain || it is EditOperation.VolumeMain }
                     
                     ops.add(0, EditOperation.Trim(promotedItem.trimStartMs, promotedItem.trimEndMs))
                     if (promotedItem.speed != 1.0f) {
@@ -328,6 +372,9 @@ fun VideoEditingViewModel.deleteSequenceSegment(index: Int) {
                     }
                     if (promotedItem.maskConfig.shape != EditOperation.MaskShape.NONE) {
                         ops.add(EditOperation.MaskMain(promotedItem.maskConfig))
+                    }
+                    if (promotedItem.volume != 1.0f) {
+                        ops.add(EditOperation.VolumeMain(promotedItem.volume.coerceIn(0f, 2f)))
                     }
                     
                     if (items.isEmpty()) {
