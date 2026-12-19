@@ -4009,6 +4009,15 @@ class VideoEditingActivity : AppCompatActivity() {
         }
     }
 
+    /** Gives a boost that was given up on a fresh set of attempts. */
+    private fun retryPreviewAmplification() {
+        if (previewAmplificationFailures > 0) {
+            previewAmplificationFailures = 0
+            // Forget the applied gain, or the next update would see nothing to do
+            lastPreviewGain = -1f
+        }
+    }
+
     private fun releasePreviewLoudnessEnhancer() {
         try {
             previewLoudnessEnhancer?.release()
@@ -5381,7 +5390,7 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                     if (state == Player.STATE_READY) {
                         isVideoLoaded = true
-                        previewAmplificationFailures = 0
+                        retryPreviewAmplification()
                         updatePreviewVolume()
                         val totalDuration = getTotalSequenceDuration()
                         customVideoSeeker.setVideoDuration(totalDuration)
@@ -5417,7 +5426,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
 
                 override fun onTracksChanged(tracks: com.google.android.exoplayer2.Tracks) {
-                    previewAmplificationFailures = 0
+                    retryPreviewAmplification()
                     updatePreviewVolume()
                 }
 
