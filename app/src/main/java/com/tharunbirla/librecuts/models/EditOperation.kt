@@ -51,6 +51,19 @@ sealed class EditOperation : Serializable {
         val isMirrored: Boolean,
         val id: String = System.nanoTime().toString()
     ) : EditOperation()
+
+    /**
+     * Volume operation for the main video's own audio.
+     * 1.0 is the original level; values above 1.0 amplify.
+     */
+    data class VolumeMain(
+        val volume: Float,
+        val id: String = System.nanoTime().toString()
+    ) : EditOperation() {
+        init {
+            require(volume in 0f..2f) { "Volume must be in 0.0..2.0" }
+        }
+    }
     
     /**
      * Crop operation: Crops video to a specified aspect ratio.
@@ -232,7 +245,8 @@ sealed class EditOperation : Serializable {
         val isReversed: Boolean = false,
         val isMirrored: Boolean = false,
         val maskConfig: MaskConfig = MaskConfig(),
-        val isImage: Boolean = false
+        val isImage: Boolean = false,
+        val volume: Float = 1.0f
     ) : Serializable {
         val trimmedDurationMs: Long
             get() = ((trimEndMs - trimStartMs) / speed).toLong()
@@ -267,6 +281,20 @@ sealed class EditOperation : Serializable {
     data class MuteAudio(
         val id: String = System.nanoTime().toString()
     ) : EditOperation()
+
+    /**
+     * Master volume operation: Scales the final audio mix (every clip and audio track together).
+     * 1.0 is the original level; values above 1.0 amplify.
+     * Uses FFmpeg's volume filter on the mixed output.
+     */
+    data class MasterVolume(
+        val volume: Float,
+        val id: String = System.nanoTime().toString()
+    ) : EditOperation() {
+        init {
+            require(volume in 0f..2f) { "Volume must be in 0.0..2.0" }
+        }
+    }
 
 
     /**
@@ -473,11 +501,13 @@ val EditOperation.id: String
         is EditOperation.SpeedMain -> id
         is EditOperation.ReverseMain -> id
         is EditOperation.MirrorMain -> id
+        is EditOperation.VolumeMain -> id
         is EditOperation.MaskMain -> id
         is EditOperation.Crop -> id
         is EditOperation.AddText -> id
         is EditOperation.Merge -> id
         is EditOperation.MuteAudio -> id
+        is EditOperation.MasterVolume -> id
         is EditOperation.Transition -> id
         is EditOperation.MuteClip -> id
         is EditOperation.ColorFilter -> id
@@ -487,3 +517,22 @@ val EditOperation.id: String
         is EditOperation.Adjust -> id
         is EditOperation.CanvasBackground -> id
     }
+
+/**
+ * Volume of a clip's own audio. Index 0 is the main video, index 1+ are merge items.
+ * Returns 1.0 when the clip has no volume set.
+ */
+fun List<EditOperation>.clipVolume(index: Int): Float {
+    val volume = if (index == 0) {
+        filterIsInstance<EditOperation.VolumeMain>().lastOrNull()?.volume
+    } else {
+        filterIsInstance<EditOperation.Merge>().firstOrNull()?.items?.getOrNull(index - 1)?.volume
+    }
+    return (volume ?: 1.0f).coerceIn(0f, 2f)
+}
+
+/** Volume applied to the final audio mix. Returns 1.0 when no master volume is set. */
+fun List<EditOperation>.masterVolume(): Float {
+    val volume = filterIsInstance<EditOperation.MasterVolume>().lastOrNull()?.volume
+    return (volume ?: 1.0f).coerceIn(0f, 2f)
+}

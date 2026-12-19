@@ -61,7 +61,9 @@ import com.tharunbirla.librecuts.customviews.ImageOverlayView
 import com.tharunbirla.librecuts.models.EditOperation
 import com.tharunbirla.librecuts.models.VideoProject
 import com.tharunbirla.librecuts.models.TextPosition
+import com.tharunbirla.librecuts.models.clipVolume
 import com.tharunbirla.librecuts.models.id
+import com.tharunbirla.librecuts.models.masterVolume
 import kotlinx.coroutines.Job
 import com.tharunbirla.librecuts.services.FFmpegRenderEngine
 import com.tharunbirla.librecuts.utils.ErrorCode
@@ -441,6 +443,7 @@ class VideoEditingActivity : AppCompatActivity() {
     private var audioEditingToolbar: View? = null
     private var backgroundEditingToolbar: View? = null
     private var speedEditingToolbar: View? = null
+    private var volumeEditingToolbar: View? = null
     private var cropEditingToolbar: View? = null
     private var cropOverlayView: com.tharunbirla.librecuts.customviews.CropOverlayView? = null
     private var videoMaskOverlayView: com.tharunbirla.librecuts.customviews.VideoMaskOverlayView? = null
@@ -625,23 +628,14 @@ class VideoEditingActivity : AppCompatActivity() {
             }
         }
 
-        // Mute/Unmute button logic (icon only, no function yet)
+        // Mute/Unmute button logic. The icon and the preview volume follow the project state.
         val btnMute = findViewById<ImageButton>(R.id.btnMute)
         btnMute.setBounceClickListener {
             if (::player.isInitialized) {
-                val isCurrentlyMuted = player.volume == 0f
-                if (isCurrentlyMuted) {
-                    player.volume = 1f
-                    btnMute.setImageResource(R.drawable.ic_volume_up_24)
-                    viewModel.project.value?.let { proj ->
-                        val muteOp = proj.operations.find { it is EditOperation.MuteAudio } as? EditOperation.MuteAudio
-                        if (muteOp != null) {
-                            viewModel.removeOperation(muteOp.id)
-                        }
-                    }
+                val muteOp = viewModel.project.value?.operations?.find { it is EditOperation.MuteAudio } as? EditOperation.MuteAudio
+                if (muteOp != null) {
+                    viewModel.removeOperation(muteOp.id)
                 } else {
-                    player.volume = 0f
-                    btnMute.setImageResource(R.drawable.ic_volume_off_24)
                     viewModel.addMuteAudioOperation()
                 }
             }
@@ -1468,6 +1462,11 @@ class VideoEditingActivity : AppCompatActivity() {
                         updateVideoMuteButtonState(toolbar, index)
                     }
                 }
+                toolbar.findViewById<ImageButton>(R.id.btnVideoVolume)?.setBounceClickListener {
+                    if (selectedVideoIndex != null) {
+                        showVolumeEditingToolbar()
+                    }
+                }
                 toolbar.findViewById<ImageButton>(R.id.btnVideoFilter)?.setBounceClickListener {
                     selectedVideoIndex?.let { index ->
                         showColorFilterSelectionDialog(index)
@@ -1515,6 +1514,36 @@ class VideoEditingActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Speed editing toolbar not found: ${e.message}")
+            null
+        }
+
+        volumeEditingToolbar = try {
+            findViewById<View>(R.id.volumeEditingToolbar)?.also { toolbar ->
+                toolbar.findViewById<ImageButton>(R.id.btnCloseVolumeSheet)?.setBounceClickListener {
+                    hideVolumeEditingToolbar()
+                }
+                toolbar.findViewById<Slider>(R.id.sliderClipVolume)?.let { slider ->
+                    bindVolumeSlider(
+                        slider,
+                        toolbar.findViewById(R.id.tvClipVolumeValue),
+                        onPreview = { volume ->
+                            pendingClipVolume = volume
+                            updatePreviewVolume()
+                        },
+                        onCommit = { volume ->
+                            pendingClipVolume = null
+                            selectedVideoIndex?.let { index ->
+                                if (viewModel.project.value?.operations?.clipVolume(index) != volume) {
+                                    viewModel.setClipVolume(index, volume)
+                                }
+                            }
+                            updatePreviewVolume()
+                        }
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Volume editing toolbar not found: ${e.message}")
             null
         }
 
@@ -2134,6 +2163,9 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                     
                     updateCanvasBackgroundPreview()
+                    updateMuteButtonState(project)
+                    updateVolumeUi()
+                    updatePreviewVolume()
                     renderTracks(project)
                     updateLayerReorderButtons()
                 }
@@ -2814,6 +2846,7 @@ class VideoEditingActivity : AppCompatActivity() {
         textEditingToolbar?.visibility = View.GONE
         imageEditingToolbar?.visibility = View.GONE
         videoEditingToolbar?.visibility = View.GONE
+        volumeEditingToolbar?.visibility = View.GONE
         audioEditingToolbar?.visibility = View.GONE
         cropEditingToolbar?.visibility = View.GONE
         subtitlesEditingToolbar?.visibility = View.GONE
@@ -3568,6 +3601,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
     private fun exitVideoEditingMode() {
         videoEditingToolbar?.visibility = View.GONE
+        volumeEditingToolbar?.visibility = View.GONE
         editingControlsWrapper.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
@@ -3816,6 +3850,194 @@ class VideoEditingActivity : AppCompatActivity() {
         } else {
             editingControlsWrapper.visibility = View.VISIBLE
         }
+    }
+
+    private fun showVolumeEditingToolbar() {
+        closeActiveEditingModes()
+        volumeEditingToolbar?.visibility = View.VISIBLE
+        editingControlsWrapper.visibility = View.GONE
+        updateVolumeUi()
+    }
+
+    private fun hideVolumeEditingToolbar() {
+        volumeEditingToolbar?.visibility = View.GONE
+        if (selectedVideoIndex != null) {
+            videoEditingToolbar?.visibility = View.VISIBLE
+        } else {
+            editingControlsWrapper.visibility = View.VISIBLE
+        }
+    }
+
+    private fun updateVolumeUi() {
+        val toolbar = volumeEditingToolbar ?: return
+        if (toolbar.visibility != View.VISIBLE) return
+        val index = selectedVideoIndex ?: return
+        if (index >= getSequenceItems().size) {
+            // The selected clip no longer exists, for example after undoing a split
+            selectedVideoIndex = null
+            exitVideoEditingMode()
+            return
+        }
+        val volume = viewModel.project.value?.operations?.clipVolume(index) ?: 1.0f
+        toolbar.findViewById<Slider>(R.id.sliderClipVolume)?.value = snapVolumeToSlider(volume)
+        toolbar.findViewById<TextView>(R.id.tvClipVolumeValue)?.text = formatVolumePercent(volume)
+    }
+
+    private fun formatVolumePercent(volume: Float): String = "${Math.round(volume * 100f)}%"
+
+    /** The volume sliders move in 5% steps, and a Slider rejects any value that is not on a step. */
+    private fun snapVolumeToSlider(volume: Float): Float = Math.round(volume.coerceIn(0f, 2f) / 0.05f) * 0.05f
+
+    /**
+     * Wires a volume slider. [onPreview] runs while a finger is on the slider, [onCommit] runs
+     * once the change is final, so a drag adds a single undo step.
+     */
+    @SuppressLint("ClickableViewAccessibility") // the touch listener only observes
+    private fun bindVolumeSlider(
+        slider: Slider,
+        valueLabel: TextView?,
+        onPreview: (Float) -> Unit,
+        onCommit: (Float) -> Unit
+    ) {
+        // Slider reports the touch-down value before onStartTrackingTouch, so the finger is
+        // tracked here instead of through an OnSliderTouchListener.
+        var isTouching = false
+        slider.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> isTouching = true
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    // Posted so the slider settles on its final value first. Until then the
+                    // gesture still counts as touching, so the snap on lift is not a second commit.
+                    slider.post {
+                        isTouching = false
+                        onCommit(Math.round(slider.value * 100f) / 100f)
+                    }
+                }
+            }
+            false
+        }
+        slider.addOnChangeListener { _, value, fromUser ->
+            valueLabel?.text = formatVolumePercent(value)
+            if (fromUser) {
+                if (isTouching) onPreview(value) else onCommit(Math.round(value * 100f) / 100f)
+            }
+        }
+    }
+
+    private fun updateMuteButtonState(project: VideoProject) {
+        val isMuted = project.operations.any { it is EditOperation.MuteAudio }
+        findViewById<ImageButton>(R.id.btnMute)?.setImageResource(
+            if (isMuted) R.drawable.ic_volume_off_24 else R.drawable.ic_volume_up_24
+        )
+    }
+
+    // Volume values still being dragged on a slider: heard in the preview, not yet in the project
+    private var pendingClipVolume: Float? = null
+    private var pendingMasterVolume: Float? = null
+    private var lastPreviewGain = -1f
+    private var previewLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var previewAmplificationFailures = 0
+
+    /**
+     * Plays the preview at the volume of the clip under the playhead times the overall volume.
+     * ExoPlayer's own volume stops at 100%, so anything louder goes through a LoudnessEnhancer.
+     */
+    private fun updatePreviewVolume(
+        activeClipIndex: Int = lastActiveClipIndexForBlur,
+        sequenceItems: List<EditOperation.MergeItem> = getSequenceItems()
+    ) {
+        if (!::player.isInitialized || isDestroyed) return
+        val operations = viewModel.project.value?.operations ?: emptyList()
+
+        val gain = if (operations.any { it is EditOperation.MuteAudio }) {
+            0f
+        } else {
+            val item = sequenceItems.getOrNull(activeClipIndex)
+            val isClipMuted = operations.filterIsInstance<EditOperation.MuteClip>()
+                .find { it.index == activeClipIndex }?.isMuted ?: false
+            val draggedVolume = pendingClipVolume
+            // A muted clip or a photo has no audio of its own, and an added audio track is not
+            // part of the clip, so in those cases only the overall volume applies
+            val clipVolume = if (item == null || isClipMuted || item.isImage || isImageUri(item.uri) || isPreviewPlayingAudioTrack()) {
+                1.0f
+            } else if (draggedVolume != null && activeClipIndex == selectedVideoIndex) {
+                draggedVolume
+            } else {
+                operations.clipVolume(activeClipIndex)
+            }
+            clipVolume * (pendingMasterVolume ?: operations.masterVolume())
+        }
+
+        if (gain == lastPreviewGain) return
+        player.volume = gain.coerceIn(0f, 1f)
+        // Left unset when the boost did not take, so the next update tries again
+        lastPreviewGain = if (applyPreviewAmplification(gain)) gain else -1f
+    }
+
+    /**
+     * Applies the part of [gain] above 100%. Returns false when the boost could not be applied
+     * and is worth another try.
+     */
+    private fun applyPreviewAmplification(gain: Float): Boolean {
+        if (gain <= 1f) {
+            previewAmplificationFailures = 0
+            try {
+                previewLoudnessEnhancer?.enabled = false
+            } catch (e: Exception) {
+                releasePreviewLoudnessEnhancer()
+            }
+            return true
+        }
+        // Not every device has the effect: after a few failures the preview stays at 100%
+        // until the player reports new tracks or becomes ready again
+        if (previewAmplificationFailures >= MAX_PREVIEW_AMPLIFICATION_FAILURES) return true
+        return try {
+            val enhancer = previewLoudnessEnhancer
+                ?: android.media.audiofx.LoudnessEnhancer(player.audioSessionId).also { previewLoudnessEnhancer = it }
+            // Target gain is in millibels
+            enhancer.setTargetGain((2000 * kotlin.math.log10(gain)).toInt())
+            enhancer.enabled = true
+            previewAmplificationFailures = 0
+            true
+        } catch (e: Exception) {
+            // Seen on an emulator: the effect rejected its settings when first created right
+            // after a seek into another clip, and accepted them on the next attempt
+            Log.w(TAG, "Preview amplification not applied: ${e.message}")
+            releasePreviewLoudnessEnhancer()
+            previewAmplificationFailures++
+            false
+        }
+    }
+
+    /** Gives a boost that was given up on a fresh set of attempts. */
+    private fun retryPreviewAmplification() {
+        if (previewAmplificationFailures > 0) {
+            previewAmplificationFailures = 0
+            // Forget the applied gain, or the next update would see nothing to do
+            lastPreviewGain = -1f
+        }
+    }
+
+    private fun releasePreviewLoudnessEnhancer() {
+        try {
+            previewLoudnessEnhancer?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not release preview amplification: ${e.message}")
+        }
+        previewLoudnessEnhancer = null
+    }
+
+    /**
+     * True when the preview is playing an added audio track instead of the clip's own audio.
+     * The preview plays one audio track at a time. MergingMediaSource prefixes every track group
+     * id with the index of its source, and the clip is always source 0.
+     */
+    private fun isPreviewPlayingAudioTrack(): Boolean {
+        val audioGroup = player.currentTracks.groups.firstOrNull {
+            it.type == com.google.android.exoplayer2.C.TRACK_TYPE_AUDIO && it.isSelected
+        } ?: return false
+        val sourceIndex = audioGroup.mediaTrackGroup.id.substringBefore(':', "").toIntOrNull()
+        return sourceIndex != null && sourceIndex > 0
     }
 
     private fun showLoading(message: String, subtitle: String? = null, initialPercent: Int? = null) {
@@ -4350,7 +4572,8 @@ class VideoEditingActivity : AppCompatActivity() {
                         startTimeMs = clipStartGlobal,
                         endTimeMs = clipEndGlobal,
                         originalDurationMs = item.durationMs,
-                        extractedFromSegmentIndex = index
+                        extractedFromSegmentIndex = index,
+                        volume = item.volume.coerceIn(0f, 2f)
                     )
                 )
                 Toast.makeText(this@VideoEditingActivity, R.string.toast_audio_extracted_to_new_layer, Toast.LENGTH_SHORT).show()
@@ -4853,6 +5076,27 @@ class VideoEditingActivity : AppCompatActivity() {
 
         switchAudioOnly.isChecked = isAudioOnly
 
+        val sliderMasterVolume = sheetView.findViewById<Slider>(R.id.sliderMasterVolume)
+        val tvMasterVolumeValue = sheetView.findViewById<TextView>(R.id.tvMasterVolumeValue)
+        val currentMasterVolume = viewModel.project.value?.operations?.masterVolume() ?: 1.0f
+        sliderMasterVolume.value = snapVolumeToSlider(currentMasterVolume)
+        tvMasterVolumeValue.text = formatVolumePercent(currentMasterVolume)
+        bindVolumeSlider(
+            sliderMasterVolume,
+            tvMasterVolumeValue,
+            onPreview = { volume ->
+                pendingMasterVolume = volume
+                updatePreviewVolume()
+            },
+            onCommit = { volume ->
+                pendingMasterVolume = null
+                if (viewModel.project.value?.operations?.masterVolume() != volume) {
+                    viewModel.setMasterVolume(volume)
+                }
+                updatePreviewVolume()
+            }
+        )
+
         val layoutExportDirectory = sheetView.findViewById<LinearLayout>(R.id.layoutExportDirectory)
         val tvExportDirectoryTitle = sheetView.findViewById<TextView>(R.id.tvExportDirectoryTitle)
         val tvExportDirectoryPath = sheetView.findViewById<TextView>(R.id.tvExportDirectoryPath)
@@ -4903,6 +5147,8 @@ class VideoEditingActivity : AppCompatActivity() {
         bottomSheetDialog.setOnDismissListener {
             activeDirectoryTitleView = null
             activeDirectoryPathView = null
+            pendingMasterVolume = null
+            updatePreviewVolume()
         }
 
         sheetView.findViewById<View>(R.id.btnSaveProject)?.setBounceClickListener {
@@ -5144,6 +5390,8 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                     if (state == Player.STATE_READY) {
                         isVideoLoaded = true
+                        retryPreviewAmplification()
+                        updatePreviewVolume()
                         val totalDuration = getTotalSequenceDuration()
                         customVideoSeeker.setVideoDuration(totalDuration)
                         timeRulerView.setVideoDuration(totalDuration)
@@ -5175,6 +5423,11 @@ class VideoEditingActivity : AppCompatActivity() {
                     } else {
                         stopProgressUpdater()
                     }
+                }
+
+                override fun onTracksChanged(tracks: com.google.android.exoplayer2.Tracks) {
+                    retryPreviewAmplification()
+                    updatePreviewVolume()
                 }
 
                 override fun onVideoSizeChanged(videoSize: com.google.android.exoplayer2.video.VideoSize) {
@@ -5265,7 +5518,8 @@ class VideoEditingActivity : AppCompatActivity() {
             proxyUri = proxyUri,
             scrubProxyUri = viewModel.project.value?.scrubProxyUri,
             maskConfig = maskConfig,
-            isImage = isMainImg
+            isImage = isMainImg,
+            volume = viewModel.project.value?.operations?.clipVolume(0) ?: 1.0f
         ))
         
         val mergeOp = viewModel.project.value?.operations?.filterIsInstance<com.tharunbirla.librecuts.models.EditOperation.Merge>()?.firstOrNull()
@@ -5487,6 +5741,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 lastActiveClipIndexForBlur = activeClipIndex
                 updateCanvasBackgroundPreview(activeClipIndex)
             }
+            updatePreviewVolume(activeClipIndex, sequenceItems)
 
             val isMirrored = if (activeClipIndex == 0) {
                 viewModel.project.value?.operations?.any { it is com.tharunbirla.librecuts.models.EditOperation.MirrorMain && it.isMirrored } == true
@@ -7652,6 +7907,7 @@ class VideoEditingActivity : AppCompatActivity() {
         draggableImageOverlay?.deactivate()
         previewFile?.delete()
         super.onDestroy()
+        releasePreviewLoudnessEnhancer()
         if (::player.isInitialized) {
             player.release()
         }
@@ -8999,6 +9255,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "VideoEditingActivity"
+        private const val MAX_PREVIEW_AMPLIFICATION_FAILURES = 5
         private const val PICK_VIDEO_REQUEST = 1
         private const val PICK_AUDIO_REQUEST = 2
         private const val PICK_IMAGE_REQUEST = 3

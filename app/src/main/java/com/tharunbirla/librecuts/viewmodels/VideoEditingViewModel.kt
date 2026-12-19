@@ -10,6 +10,8 @@ import com.tharunbirla.librecuts.models.EditRecipe
 import com.tharunbirla.librecuts.models.TextPosition
 import com.tharunbirla.librecuts.models.VideoEditingUiState
 import com.tharunbirla.librecuts.models.VideoProject
+import com.tharunbirla.librecuts.models.clipVolume
+import com.tharunbirla.librecuts.models.masterVolume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -718,6 +720,7 @@ class VideoEditingViewModel : ViewModel() {
         val trimOp = operations.filterIsInstance<EditOperation.Trim>().lastOrNull()
         val audioOps = operations.filterIsInstance<EditOperation.AddBackgroundAudio>()
         val audioMuted = operations.any { it is EditOperation.MuteAudio }
+        val masterVolume = operations.masterVolume()
         val videoOps = nonMergeOps.filter { it is EditOperation.Crop || it is EditOperation.AddText || it is EditOperation.AddImageOverlay || it is EditOperation.AddSubtitles }
         val imageOps = operations.filterIsInstance<EditOperation.AddImageOverlay>()
 
@@ -1025,7 +1028,9 @@ class VideoEditingViewModel : ViewModel() {
 
                 val isClipMuted = operations.filterIsInstance<EditOperation.MuteClip>().find { it.index == i }?.isMuted ?: false
                 if (hasAudioArray[i] && !isClipMuted) {
-                    filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
+                    val clipVolume = operations.clipVolume(i)
+                    val volumeFilter = if (clipVolume != 1.0f) ",volume=$clipVolume" else ""
+                    filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo$volumeFilter[anorm$i]")
                 } else {
                     val d = durationsArray[i]
                     filterParts.add("anullsrc=r=44100:cl=stereo,atrim=duration=$d,asetpts=PTS-STARTPTS[anorm$i]")
@@ -1276,6 +1281,11 @@ class VideoEditingViewModel : ViewModel() {
                 }
             }
 
+            if (!audioMuted && masterVolume != 1.0f) {
+                filterParts.add("${currentAudioLabel}volume=$masterVolume[mastera]")
+                currentAudioLabel = "[mastera]"
+            }
+
             if (_exportAudioOnly.value) {
                 filterParts.add("${finalVideoLabel}nullsink")
             }
@@ -1394,6 +1404,7 @@ class VideoEditingViewModel : ViewModel() {
         // ── Audio filter stages (multi-track adelay + volume mixing) ──
         var finalAudioLabel: String? = null
         val mainVideoMuted = operations.filterIsInstance<EditOperation.MuteClip>().find { it.index == 0 }?.isMuted ?: false
+        val mainClipVolume = operations.clipVolume(0)
         val effectiveAudioMuted = audioMuted || (mainVideoMuted && audioInputIndices.isEmpty())
 
         if (effectiveAudioMuted) {
@@ -1461,6 +1472,10 @@ class VideoEditingViewModel : ViewModel() {
             // Mix original audio with all background tracks
             if (hasAudio && !mainVideoMuted && !audioInputIndices.any { it.second.removeOriginalAudio }) {
                 var mainAudioRef = "[0:a]"
+                if (mainClipVolume != 1.0f) {
+                    filterComplexParts.add("${mainAudioRef}volume=$mainClipVolume[mainvol]")
+                    mainAudioRef = "[mainvol]"
+                }
                 val duckingCount = audioInputIndices.count { it.second.ducking }
                 
                 if (duckingCount > 0) {
@@ -1497,6 +1512,18 @@ class VideoEditingViewModel : ViewModel() {
                     filterComplexParts.add("${allBg}amix=inputs=${mixInputLabels.size}:duration=longest[outa]")
                     finalAudioLabel = "[outa]"
                 }
+            }
+        } else if (hasAudio && mainClipVolume != 1.0f) {
+            // No extra audio tracks: the original audio is the whole mix
+            filterComplexParts.add("[0:a]volume=$mainClipVolume[mainvol]")
+            finalAudioLabel = "[mainvol]"
+        }
+
+        if (!effectiveAudioMuted && masterVolume != 1.0f) {
+            val mixLabel = finalAudioLabel ?: if (hasAudio) "[0:a]" else null
+            if (mixLabel != null) {
+                filterComplexParts.add("${mixLabel}volume=$masterVolume[mastera]")
+                finalAudioLabel = "[mastera]"
             }
         }
 
