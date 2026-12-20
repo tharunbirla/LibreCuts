@@ -1,5 +1,6 @@
 package com.tharunbirla.librecuts.viewmodels
 
+import com.tharunbirla.librecuts.models.ExportFormat
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -35,7 +36,7 @@ class VideoEditingViewModel : ViewModel() {
     private val _redoStack = MutableStateFlow<List<HistoryState>>(emptyList())
     private val _exportResolution = MutableStateFlow(1080)
     private val _exportFps = MutableStateFlow(30)
-    private val _exportAudioOnly = MutableStateFlow(false)
+    private val _exportFormat = MutableStateFlow(ExportFormat.MP4)
     private val _selectedOperationId = MutableStateFlow<String?>(null)
 
     private val _hasUnsavedEdits = MutableStateFlow(false)
@@ -47,7 +48,7 @@ class VideoEditingViewModel : ViewModel() {
     val redoStack: StateFlow<List<HistoryState>> = _redoStack.asStateFlow()
     val exportResolution: StateFlow<Int> = _exportResolution.asStateFlow()
     val exportFps: StateFlow<Int> = _exportFps.asStateFlow()
-    val exportAudioOnly: StateFlow<Boolean> = _exportAudioOnly.asStateFlow()
+    val exportFormat: StateFlow<ExportFormat> = _exportFormat.asStateFlow()
     val hasUnsavedEdits: StateFlow<Boolean> = _hasUnsavedEdits.asStateFlow()
 
     fun markProjectSaved() {
@@ -58,10 +59,10 @@ class VideoEditingViewModel : ViewModel() {
         _hasUnsavedEdits.value = true
     }
 
-    fun setExportSettings(resolution: Int, fps: Int, audioOnly: Boolean) {
+    fun setExportSettings(resolution: Int, fps: Int, format: ExportFormat) {
         _exportResolution.value = resolution
         _exportFps.value = fps
-        _exportAudioOnly.value = audioOnly
+        _exportFormat.value = format
     }
 
     val operations: StateFlow<List<EditOperation>>
@@ -682,10 +683,7 @@ class VideoEditingViewModel : ViewModel() {
             Log.e(TAG, "Error extracting source video dimensions: ${e.message}")
         }
 
-        if (currentProject.operations.isEmpty()) {
-            return "-y -i \"$sourceFilePath\" -c copy \"$outputFilePath\""
-        }
-
+        val format = exportFormat.value
         val operations = currentProject.operations
 
         val isMainImage = sourceFilePath.endsWith(".png", ignoreCase = true) ||
@@ -1276,27 +1274,13 @@ class VideoEditingViewModel : ViewModel() {
                 }
             }
 
-            if (_exportAudioOnly.value) {
+            if (format.audioOnly) {
                 filterParts.add("${finalVideoLabel}nullsink")
             }
             cmd.append(" -filter_complex \"${filterParts.joinToString(";")}\"")
             
-            if (_exportAudioOnly.value) {
-                if (!audioMuted) {
-                    cmd.append(" -map \"$currentAudioLabel\"")
-                    // LibreCuts ffmpeg might have libmp3lame, fallback to libmp3lame or default mp3 encoder
-                    cmd.append(" -c:a libmp3lame -b:a 192k")
-                } else {
-                    cmd.append(" -an")
-                }
-            } else {
+            if (!format.audioOnly) {
                 cmd.append(" -map \"$finalVideoLabel\"")
-                if (!audioMuted) {
-                    cmd.append(" -map \"$currentAudioLabel\"")
-                } else {
-                    cmd.append(" -an")
-                }
-                
                 val bitrate = when (_exportResolution.value) {
                     2160 -> "30M"
                     1440 -> "16M"
@@ -1309,10 +1293,11 @@ class VideoEditingViewModel : ViewModel() {
                     ?.getString("default_encoder", "hardware") ?: "hardware"
                 val videoCodec = if (defaultEncoder == "software") "-c:v libx264 -pix_fmt yuv420p" else "-c:v h264_mediacodec -pix_fmt yuv420p -b:v $bitrate"
                 cmd.append(" $videoCodec")
-                
-                if (!audioMuted) {
-                    cmd.append(" -c:a aac")
-                }
+            }
+            if (audioMuted) {
+                cmd.append(" -an")
+            } else {
+                cmd.append(" -map \"$currentAudioLabel\" ${format.audioOptions}")
             }
 
             if (outputDuration != null) {
@@ -1512,13 +1497,13 @@ class VideoEditingViewModel : ViewModel() {
                 mappedVideoLabel = fmtLabel
             }
             
-            if (_exportAudioOnly.value && hasVideoFilters) {
+            if (format.audioOnly && hasVideoFilters) {
                 filterComplexParts.add("${mappedVideoLabel}nullsink")
             }
             
             cmd.append(" -filter_complex \"${filterComplexParts.joinToString(";")}\"")
 
-            if (!_exportAudioOnly.value) {
+            if (!format.audioOnly) {
                 if (hasVideoFilters) {
                     cmd.append(" -map \"$mappedVideoLabel\"")
                 } else {
@@ -1534,7 +1519,7 @@ class VideoEditingViewModel : ViewModel() {
                 cmd.append(" -map 0:a?")
             }
         } else {
-            if (_exportAudioOnly.value) {
+            if (format.audioOnly) {
                 cmd.append(" -vn")
                 if (!effectiveAudioMuted) {
                     cmd.append(" -map 0:a?")
@@ -1546,11 +1531,7 @@ class VideoEditingViewModel : ViewModel() {
         }
 
         // Codecs
-        if (_exportAudioOnly.value) {
-            if (!effectiveAudioMuted) {
-                cmd.append(" -c:a libmp3lame -b:a 192k")
-            }
-        } else {
+        if (!format.audioOnly) {
             val bitrate = when (_exportResolution.value) {
                 2160 -> "30M"
                 1440 -> "16M"
@@ -1568,10 +1549,9 @@ class VideoEditingViewModel : ViewModel() {
             } else {
                 cmd.append(" $videoCodec")
             }
-            
-            if (!effectiveAudioMuted) {
-                cmd.append(" -c:a aac")
-            }
+        }
+        if (!effectiveAudioMuted) {
+            cmd.append(" ${format.audioOptions}")
         }
 
         if (outputDuration != null) {

@@ -1,5 +1,6 @@
 package com.tharunbirla.librecuts.services
 
+import com.tharunbirla.librecuts.models.ExportFormat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,6 +48,7 @@ class ExportService : Service() {
         const val EXTRA_TEMP_OUTPUT_PATH = "extra_temp_output_path"
         const val EXTRA_CONCAT_FILE_PATH = "extra_concat_file_path"
         const val EXTRA_TOTAL_DURATION_SECS = "extra_total_duration_secs"
+        const val EXTRA_FORMAT = "extra_format"
         const val EXTRA_IS_AUDIO_ONLY = "extra_is_audio_only"
     }
 
@@ -66,7 +68,10 @@ class ExportService : Service() {
         val tempOutputPath = intent.getStringExtra(EXTRA_TEMP_OUTPUT_PATH) ?: return START_NOT_STICKY
         val concatFilePath = intent.getStringExtra(EXTRA_CONCAT_FILE_PATH)
         val durationSecs = intent.getDoubleExtra(EXTRA_TOTAL_DURATION_SECS, 0.0)
-        val isAudioOnly = intent.getBooleanExtra(EXTRA_IS_AUDIO_ONLY, false)
+        val format = ExportFormat.fromId(
+            intent.getStringExtra(EXTRA_FORMAT),
+            intent.getBooleanExtra(EXTRA_IS_AUDIO_ONLY, false)
+        )
 
         startForeground(NOTIFICATION_ID, buildNotification(0, "Exporting..."))
 
@@ -86,9 +91,9 @@ class ExportService : Service() {
 
                 when (result) {
                     is FFmpegRenderEngine.RenderResult.Success -> {
-                        val savedUri = saveVideoToGallery(tempFile, isAudioOnly)
+                        val savedUri = saveVideoToGallery(tempFile, format)
                         if (savedUri != null) {
-                            showCompletionNotification("Export Complete", "Video saved to gallery", savedUri)
+                            showCompletionNotification("Export Complete", "${format.name} saved", savedUri, format.mimeType)
                             broadcastSuccess(savedUri.toString())
                             Log.d(TAG, "Export successful: $savedUri")
                         } else {
@@ -159,10 +164,10 @@ class ExportService : Service() {
         manager.notify(NOTIFICATION_ID, buildNotification(progress, title))
     }
 
-    private fun showCompletionNotification(title: String, message: String, videoUri: Uri?) {
+    private fun showCompletionNotification(title: String, message: String, videoUri: Uri?, mimeType: String? = null) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             if (videoUri != null) {
-                setDataAndType(videoUri, if (message.contains("Audio", true)) "audio/*" else "video/*")
+                setDataAndType(videoUri, mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } else {
                 setClass(this@ExportService, MainActivity::class.java)
@@ -206,9 +211,10 @@ class ExportService : Service() {
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
     }
 
-    private fun saveVideoToGallery(videoFile: File, isAudioOnly: Boolean): Uri? {
-        val mimeType = if (isAudioOnly) "audio/mpeg" else "video/mp4"
-        val ext = if (isAudioOnly) ".mp3" else ".mp4"
+    private fun saveVideoToGallery(videoFile: File, format: ExportFormat): Uri? {
+        val isAudioOnly = format.audioOnly
+        val mimeType = format.mimeType
+        val ext = ".${format.extension}"
         val prefix = if (isAudioOnly) "LibreCuts_Audio_" else "LibreCuts_"
         
         val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
