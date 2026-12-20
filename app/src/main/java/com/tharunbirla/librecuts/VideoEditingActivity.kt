@@ -1,5 +1,6 @@
 package com.tharunbirla.librecuts
 
+import com.tharunbirla.librecuts.models.ExportFormat
 import android.widget.ImageView
 import kotlinx.coroutines.isActive
 import android.annotation.SuppressLint
@@ -17,8 +18,6 @@ import com.tharunbirla.librecuts.utils.setBounceClickListener
 import com.tharunbirla.librecuts.utils.performHapticLight
 import com.tharunbirla.librecuts.utils.performHapticClick
 import com.tharunbirla.librecuts.utils.performAppHapticFeedback
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -164,7 +163,6 @@ class VideoEditingActivity : AppCompatActivity() {
     private var videoFileName: String = ""
     private lateinit var tempInputFile: File
     private var frameExtractionJob: Job? = null
-    private var exportJob: Job? = null
     private val activeRenderJobs = mutableListOf<Job>()
     private var pendingRenderRunnable: Runnable? = null
     private var isVideoLoaded = false
@@ -4613,7 +4611,7 @@ class VideoEditingActivity : AppCompatActivity() {
                     contentResolver.takePersistableUriPermission(treeUri, takeFlags)
 
                     val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
-                    val isAudioOnly = viewModel.exportAudioOnly.value
+                    val isAudioOnly = viewModel.exportFormat.value.audioOnly
                     val prefKey = if (isAudioOnly) "export_audio_directory_uri" else "export_directory_uri"
                     sharedPreferences.edit().putString(prefKey, treeUri.toString()).apply()
 
@@ -4726,11 +4724,6 @@ class VideoEditingActivity : AppCompatActivity() {
             return
         }
 
-        if (!project.hasOperations()) {
-            exportVideoFile(videoUri!!)
-            return
-        }
-
         // Warn but don't block — export will just skip text rendering if font is missing
         if (fontFilePath == null) {
             Log.w(TAG, "fontFilePath is null — text overlays will be skipped. " +
@@ -4744,9 +4737,8 @@ class VideoEditingActivity : AppCompatActivity() {
                 viewModel.startExport()
 
                 val sourceFilePath = tempInputFile.absolutePath
-                val isAudioOnly = viewModel.exportAudioOnly.value
-                val ext = if (isAudioOnly) ".mp3" else ".mp4"
-                tempOutputFile = File(cacheDir, "temp_video_${System.currentTimeMillis()}$ext")
+                val format = viewModel.exportFormat.value
+                tempOutputFile = File(cacheDir, "temp_video_${System.currentTimeMillis()}.${format.extension}")
                 val tempOutputPath = tempOutputFile.absolutePath
 
                 var ffmpegCommand = viewModel.buildConsolidatedFFmpegCommand(
@@ -4796,7 +4788,8 @@ class VideoEditingActivity : AppCompatActivity() {
                     putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_TEMP_OUTPUT_PATH, tempOutputPath)
                     putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_CONCAT_FILE_PATH, concatFile?.absolutePath)
                     putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_TOTAL_DURATION_SECS, totalDurationSecs)
-                    putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_IS_AUDIO_ONLY, isAudioOnly)
+                    putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_IS_AUDIO_ONLY, format.audioOnly)
+                    putExtra(com.tharunbirla.librecuts.services.ExportService.EXTRA_FORMAT, format.name)
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -4830,7 +4823,7 @@ class VideoEditingActivity : AppCompatActivity() {
         // Initialize state
         val currentRes = viewModel.exportResolution.value
         val currentFps = viewModel.exportFps.value
-        val isAudioOnly = viewModel.exportAudioOnly.value
+        val isAudioOnly = viewModel.exportFormat.value.audioOnly
 
         when (currentRes) {
             360 -> cgResolution.check(R.id.chipRes360)
@@ -4852,6 +4845,8 @@ class VideoEditingActivity : AppCompatActivity() {
         }
 
         switchAudioOnly.isChecked = isAudioOnly
+        val cgFormat = sheetView.findViewById<com.google.android.material.chip.ChipGroup>(R.id.cgFormat)
+        var selectedFormat = viewModel.exportFormat.value
 
         val layoutExportDirectory = sheetView.findViewById<LinearLayout>(R.id.layoutExportDirectory)
         val tvExportDirectoryTitle = sheetView.findViewById<TextView>(R.id.tvExportDirectoryTitle)
@@ -4879,13 +4874,35 @@ class VideoEditingActivity : AppCompatActivity() {
                 R.id.chipFps60 -> 60
                 else -> 30
             }
-            viewModel.setExportSettings(res, fps, switchAudioOnly.isChecked)
+            viewModel.setExportSettings(res, fps, selectedFormat)
             updateExportDirectoryUi(tvExportDirectoryTitle, tvExportDirectoryPath)
         }
 
         cgResolution.setOnCheckedStateChangeListener { _, _ -> saveSettings() }
         cgFps.setOnCheckedStateChangeListener { _, _ -> saveSettings() }
-        switchAudioOnly.setOnCheckedChangeListener { _, _ -> saveSettings() }
+
+        fun showFormats() {
+            cgFormat.removeAllViews()
+            for (format in ExportFormat.forMode(selectedFormat.audioOnly)) {
+                val chip = com.google.android.material.chip.Chip(cgFormat.context).apply {
+                    id = View.generateViewId()
+                    text = format.name
+                    isCheckable = true
+                    isChecked = format == selectedFormat
+                    setOnClickListener {
+                        selectedFormat = format
+                        saveSettings()
+                    }
+                }
+                cgFormat.addView(chip)
+            }
+        }
+        showFormats()
+        switchAudioOnly.setOnCheckedChangeListener { _, audioOnly ->
+            selectedFormat = ExportFormat.defaultFor(audioOnly)
+            showFormats()
+            saveSettings()
+        }
 
         btnClose.setBounceClickListener {
             bottomSheetDialog.dismiss()
@@ -4914,127 +4931,6 @@ class VideoEditingActivity : AppCompatActivity() {
         bottomSheetDialog.show()
     }
 
-    private fun exportVideoFile(uri: Uri) {
-        exportJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.Job()).launch {
-            var outputFile: File? = null
-            var customFileUri: Uri? = null
-            try {
-                viewModel.startExport()
-                
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
-                    val isAudioOnly = viewModel.exportAudioOnly.value
-                    val prefKey = if (isAudioOnly) "export_audio_directory_uri" else "export_directory_uri"
-                    val customUriString = sharedPreferences.getString(prefKey, null)
-                    val sourceFile = File(tempInputFile.absolutePath)
-                    val totalSize = sourceFile.length()
-                    
-                    val mimeType = if (isAudioOnly) "audio/mpeg" else "video/mp4"
-                    val ext = if (isAudioOnly) ".mp3" else ".mp4"
-                    val prefix = if (isAudioOnly) "LibreCuts_Audio_" else "LibreCuts_"
-
-                    if (customUriString != null) {
-                        try {
-                            val treeUri = Uri.parse(customUriString)
-                            val parentUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
-                                treeUri,
-                                android.provider.DocumentsContract.getTreeDocumentId(treeUri)
-                            )
-                            customFileUri = android.provider.DocumentsContract.createDocument(
-                                contentResolver,
-                                parentUri,
-                                mimeType,
-                                "${prefix}${System.currentTimeMillis()}$ext"
-                            )
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to create SAF file: ${e.message}, falling back to default", e)
-                        }
-                    }
-                    
-                    val outputStream = if (customFileUri != null) {
-                        contentResolver.openOutputStream(customFileUri!!)
-                    } else {
-                        // Default fallback
-                        val defaultDir = if (isAudioOnly) Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC) else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                        val outputDir = File(defaultDir, "LibreCuts")
-                        if (!outputDir.exists()) outputDir.mkdirs()
-                        val file = File(outputDir, "${prefix}${System.currentTimeMillis()}$ext")
-                        outputFile = file
-                        java.io.FileOutputStream(file)
-                    }
-                    
-                    val input = java.io.FileInputStream(sourceFile)
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    var totalBytesRead = 0L
-                    
-                    var lastProgressUpdate = System.currentTimeMillis()
-                    
-                    input.use { i ->
-                        outputStream?.use { o ->
-                            while (i.read(buffer).also { bytesRead = it } >= 0) {
-                                if (!isActive) {
-                                    throw kotlinx.coroutines.CancellationException("Export cancelled")
-                                }
-                                o.write(buffer, 0, bytesRead)
-                                totalBytesRead += bytesRead
-                                
-                                val now = System.currentTimeMillis()
-                                if (now - lastProgressUpdate > 100) { // Update UI at most every 100ms
-                                    val progress = ((totalBytesRead.toFloat() / totalSize) * 100).toInt()
-                                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                        viewModel.updateExportProgress(progress)
-                                    }
-                                    lastProgressUpdate = now
-                                }
-                            }
-                        }
-                    }
-                    
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        viewModel.updateExportProgress(100)
-                        viewModel.finishExport()
-                        val displayPath = if (customFileUri != null) {
-                            "Custom Folder"
-                        } else {
-                            outputFile?.absolutePath ?: "Downloads/LibreCuts"
-                        }
-                        Toast.makeText(
-                            this@VideoEditingActivity,
-                            "Video exported: $displayPath",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                outputFile?.let { if (it.exists()) it.delete() }
-                customFileUri?.let {
-                    try {
-                        android.provider.DocumentsContract.deleteDocument(contentResolver, it)
-                    } catch (ex: Exception) {
-                        Log.w(TAG, "Failed to delete cancelled custom file: ${ex.message}")
-                    }
-                }
-                withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    viewModel.exportError("Export cancelled")
-                    Toast.makeText(this@VideoEditingActivity, R.string.toast_export_cancelled, Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                outputFile?.let { if (it.exists()) it.delete() }
-                customFileUri?.let {
-                    try {
-                        android.provider.DocumentsContract.deleteDocument(contentResolver, it)
-                    } catch (ex: Exception) {
-                        Log.w(TAG, "Failed to delete failed custom file: ${ex.message}")
-                    }
-                }
-                withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    viewModel.exportError(e.message ?: "Export failed")
-                }
-            }
-        }
-    }
-
     private fun cancelExport() {
         lifecycleScope.launch {
             try {
@@ -5043,14 +4939,13 @@ class VideoEditingActivity : AppCompatActivity() {
                 Log.e(TAG, "Error cancelling FFmpeg sessions: ${e.message}")
             }
         }
-        exportJob?.cancel()
         viewModel.exportError("Export cancelled")
         Toast.makeText(this, R.string.toast_export_cancelled, Toast.LENGTH_SHORT).show()
     }
 
     private fun updateExportDirectoryUi(titleView: TextView, pathView: TextView) {
         val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
-        val isAudioOnly = viewModel.exportAudioOnly.value
+        val isAudioOnly = viewModel.exportFormat.value.audioOnly
         val prefKey = if (isAudioOnly) "export_audio_directory_uri" else "export_directory_uri"
         val customUriString = sharedPreferences.getString(prefKey, null)
         
@@ -7396,64 +7291,6 @@ class VideoEditingActivity : AppCompatActivity() {
     private fun showError(error: String) {
         Log.e(TAG, error)
         Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun saveVideoToGallery(videoFile: File): Uri? {
-        val isAudioOnly = videoFile.name.endsWith(".mp3")
-        val mimeType = if (isAudioOnly) "audio/mpeg" else "video/mp4"
-        val ext = if (isAudioOnly) ".mp3" else ".mp4"
-        val prefix = if (isAudioOnly) "LibreCuts_Audio_" else "LibreCuts_"
-        
-        val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
-        val prefKey = if (isAudioOnly) "export_audio_directory_uri" else "export_directory_uri"
-        val customUriString = sharedPreferences.getString(prefKey, null)
-        if (customUriString != null) {
-            try {
-                val treeUri = Uri.parse(customUriString)
-                val parentUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
-                    treeUri,
-                    android.provider.DocumentsContract.getTreeDocumentId(treeUri)
-                )
-                val newFileUri = android.provider.DocumentsContract.createDocument(
-                    contentResolver,
-                    parentUri,
-                    mimeType,
-                    "${prefix}${System.currentTimeMillis()}$ext"
-                )
-                if (newFileUri != null) {
-                    contentResolver.openOutputStream(newFileUri)?.use { output ->
-                        videoFile.inputStream().use { input -> input.copyTo(output) }
-                    }
-                    return newFileUri
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving to custom directory: ${e.message}, falling back to default", e)
-            }
-        }
-
-        // Fallback or Default to Movies/LibreCuts
-        return try {
-            val contentValues = android.content.ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${prefix}${System.currentTimeMillis()}$ext")
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                if (isAudioOnly) {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/LibreCuts")
-                } else {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/LibreCuts")
-                }
-            }
-            val collectionUri = if (isAudioOnly) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            val uri = contentResolver.insert(collectionUri, contentValues)
-            uri?.let {
-                contentResolver.openOutputStream(it)?.use { output ->
-                    videoFile.inputStream().use { input -> input.copyTo(output) }
-                }
-                it
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error saving to default gallery: ${e.message}", e)
-            null
-        }
     }
 
     private fun processConcatList(concatList: String): String {
