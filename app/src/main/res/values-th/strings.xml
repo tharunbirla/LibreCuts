@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="str_text">ข้อความ</string>
+    <string name="str_subtitles">คำบรรยาย</string>
+    <string name="str_custom">กำหนดเอง</string>
+    <string name="str_color">สี</string>
+    <string name="str_keyboard">คีย์บอร์ด</string>
 </resources>
