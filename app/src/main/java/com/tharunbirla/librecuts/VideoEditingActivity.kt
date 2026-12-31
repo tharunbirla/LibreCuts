@@ -588,6 +588,8 @@ class VideoEditingActivity : AppCompatActivity() {
         // ── Copy the bundled font from assets → cacheDir so FFmpeg can read it ──
         // The font must exist at:  app/src/main/assets/fonts/Roboto-Regular.ttf
         fontFilePath = ffmpegEngine.copyFontToCache("fonts/Roboto-Regular.ttf")
+        // Roboto has no Thai glyphs; FontFallback picks this one for Thai text.
+        ffmpegEngine.copyFontToCache("fonts/${com.tharunbirla.librecuts.utils.FontFallback.THAI_FONT}")
         Log.d(TAG, "Font path: $fontFilePath")
         Log.d(TAG, "Font file exists: ${fontFilePath?.let { File(it).exists() }}")
         if (fontFilePath == null) {

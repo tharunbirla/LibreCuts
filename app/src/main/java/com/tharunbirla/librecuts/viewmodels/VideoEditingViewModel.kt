@@ -10,6 +10,7 @@ import com.tharunbirla.librecuts.models.EditRecipe
 import com.tharunbirla.librecuts.models.TextPosition
 import com.tharunbirla.librecuts.models.VideoEditingUiState
 import com.tharunbirla.librecuts.models.VideoProject
+import com.tharunbirla.librecuts.utils.FontFallback
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -191,12 +192,12 @@ class VideoEditingViewModel : ViewModel() {
 
     /** Build a drawtext filter expression for a text operation. */
     private fun buildDrawtextExpr(op: EditOperation.AddText, fontFilePath: String?): String {
-        val escapedText = op.text
+        val fontToUse = FontFallback.resolve(op.text, op.fontPath, fontFilePath)
+        val escapedText = FontFallback.prepare(op.text, fontToUse)
             .replace("\\", "\\\\")
             .replace("'", "\\\\'")
             .replace(":", "\\:")
 
-        val fontToUse = op.fontPath ?: fontFilePath
         val fontPart = if (!fontToUse.isNullOrBlank()) {
             val escapedFont = fontToUse
                 .replace("\\", "\\\\")
@@ -571,7 +572,7 @@ class VideoEditingViewModel : ViewModel() {
                         val totalBlockHeight = lines.size * lineSpacing
                         val enablePart = buildEnableExpr(cue.startTimeMs, cue.endTimeMs)
                         
-                        val fontToUse = op.fontPath ?: fontFilePath
+                        val fontToUse = FontFallback.resolve(cue.text, op.fontPath, fontFilePath)
                         val fontPart = if (!fontToUse.isNullOrBlank()) {
                             val escapedFont = fontToUse
                                 .replace("\\", "\\\\")
@@ -583,7 +584,7 @@ class VideoEditingViewModel : ViewModel() {
                         }
 
                         for ((lineIdx, lineText) in lines.withIndex()) {
-                            val escapedLine = lineText
+                            val escapedLine = FontFallback.prepare(lineText, fontToUse)
                                 .replace("\\", "\\\\")
                                 .replace("'", "\\\\'")
                                 .replace(":", "\\:")
