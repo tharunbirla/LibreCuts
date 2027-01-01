@@ -24,7 +24,7 @@
     <string name="str_timeline_empty">Timeline Kosong</string>
     <string name="str_import_video">Impor Video</string>
     <string name="str_text">Teks</string>
-    <string name="str_overlay">Overlay</string>
+    <string name="str_overlay">Hamparan</string>
     <string name="str_audio">Audio</string>
     <string name="str_voice">Suara</string>
     <string name="str_subtitles">Subtitle</string>
@@ -45,7 +45,7 @@
     <string name="str_0">0%</string>
     <string name="str_color_filters">Filter Warna</string>
     <string name="str_00_00_00_00_00_00">00:00 - 00:00 (00:00)</string>
-    <string name="str_keyboard">Keyboard</string>
+    <string name="str_keyboard">Papan Ketik</string>
     <string name="str_color">Warna</string>
     <string name="str_duplicate">Duplikat</string>
     <string name="str_upload_subtitle_file">Unggah File Subtitle</string>
@@ -64,8 +64,8 @@
     <string name="str_audio_segment">Segmen Audio</string>
     <string name="str_0_0s_0_0s">0.0s - 0.0s</string>
     <string name="str_beats">Ketukan</string>
-    <string name="str_ducking">Ducking</string>
-    <string name="str_fade">Fade</string>
+    <string name="str_ducking">Audio Ducking</string>
+    <string name="str_fade">Memudar</string>
     <string name="str_crop_aspect_ratio">Rasio Aspek Pangkas</string>
     <string name="str_16_9">16:9</string>
     <string name="str_9_16">9:16</string>
@@ -73,7 +73,7 @@
     <string name="str_custom">Kustom</string>
     <string name="str_trim_video">Pangkas Video</string>
     <string name="str_transitions">Transisi</string>
-    <string name="str_voice_over">Voice Over</string>
+    <string name="str_voice_over">Isi Suara</string>
     <string name="str_record_live_commentary_while_t">Rekam komentar langsung saat video diputar.</string>
     <string name="str_tap_to_start_recording">Ketuk untuk mulai merekam</string>
     <string name="str_new_project">PROYEK BARU</string>
@@ -82,7 +82,7 @@
     <string name="str_settings">Pengaturan</string>
     <string name="str_general">Umum</string>
     <string name="str_export_folder">Folder Ekspor</string>
-    <string name="str_default_movies_librecuts">Default (Movies/LibreCuts)</string>
+    <string name="str_default_movies_librecuts">Bawaan (Movies/LibreCuts)</string>
     <string name="str_check_for_updates">Cek Pembaruan</string>
     <string name="str_manually_check_for_the_latest">Cek manual versi terbaru</string>
     <string name="str_v1_0_beta4">v1.0-beta5</string>
@@ -93,9 +93,9 @@
     <string name="str_report_a_bug">Laporkan Bug</string>
     <string name="str_sponsor_project">Sponsor Proyek</string>
     <string name="str_made_by_tharun_birla">Dibuat oleh Tharun Birla</string>
-    <string name="str_fade_in">Fade In</string>
+    <string name="str_fade_in">Pudar Masuk</string>
     <string name="str_0_0s">0.0s</string>
-    <string name="str_fade_out">Fade Out</string>
+    <string name="str_fade_out">Pudar Keluar</string>
     <string name="str_version_1_0">Versi 1.0</string>
     <string name="str_free_open_source_limitless">Gratis. Open-Source. Tanpa Batas.</string>
     <string name="str_community_amp_support">KOMUNITAS &amp; DUKUNGAN</string>
@@ -151,8 +151,8 @@
     <string name="str_video_export_folder">Folder Ekspor Video</string>
     <string name="str_audio_export_folder">Folder Ekspor Audio</string>
     <string name="str_snapshot_export_folder">Folder Ekspor Snapshot</string>
-    <string name="str_default_music_librecuts">Default (Music/LibreCuts)</string>
-    <string name="str_default_pictures_librecuts">Default (Pictures/LibreCuts)</string>
+    <string name="str_default_music_librecuts">Bawaan (Music/LibreCuts)</string>
+    <string name="str_default_pictures_librecuts">Bawaan (Pictures/LibreCuts)</string>
     <string name="str_app_language">Bahasa Aplikasi</string>
     <string name="str_system_default">Default Sistem</string>
     <string name="str_opacity">Opasitas</string>
@@ -163,7 +163,7 @@
     <string name="str_fullscreen_editor_desc">Sembunyikan status bar dan navigation bar saat mengedit</string>
     <string name="str_fullscreen_enabled_desc">Aktif (Sembunyikan status &amp; navigation bar)</string>
     <string name="str_fullscreen_disabled_desc">Nonaktif (Tampilkan status &amp; navigation bar)</string>
-    <string name="str_editor_and_rendering">Editor &amp; Rendering</string>
+    <string name="str_editor_and_rendering">Editor &amp; Perenderan</string>
     <string name="str_default_encoder">Encoder Video Default</string>
     <string name="str_encoder_hardware">Akselerasi Hardware (MediaCodec)</string>
     <string name="str_encoder_software">Encoder Software (CPU - x264)</string>
